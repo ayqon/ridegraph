@@ -205,3 +205,63 @@ def test_the_study_command_writes_a_report(tmp_path):
     saved = json.loads(out.read_text())
     assert "Gradient-boosted trees (Poisson)" in saved["demand"]
     assert "## Ride times" in out.with_suffix(".md").read_text()
+
+
+# -- weather and holidays ------------------------------------------------------------
+
+
+def test_conditions_line_up_with_the_grid(tmp_path):
+    from ridegraph.cyclehire import conditions, demand_grid
+
+    rides, stations = weekly_rides(1)
+    grid = demand_grid(rides, stations)
+    first = np.datetime64(int(grid.first_hour), "h")
+    times = [str(first + np.timedelta64(i, "h"))[:16] for i in range(3)]
+    weather = {
+        "hourly": {
+            "time": times,
+            "temperature_2m": [8.0, None, 10.0],  # a gap is filled from the hour before
+            "precipitation": [0.0, 1.5, 0.0],
+            "wind_speed_10m": [12.0, 14.0, 16.0],
+        }
+    }
+    (tmp_path / "weather.json").write_text(json.dumps(weather))
+    monday = str(first.astype("datetime64[D]"))
+    holidays = {"england-and-wales": {"events": [{"title": "Test", "date": monday}]}}
+    (tmp_path / "holidays.json").write_text(json.dumps(holidays))
+    out = conditions(grid, tmp_path / "weather.json", tmp_path / "holidays.json")
+    assert out[:3, 0].tolist() == [8.0, 8.0, 10.0]
+    assert out[1, 1] == 1.5
+    assert out[0, 3] == 1.0 and out[-1, 3] == 0.0
+
+
+def test_weather_helps_when_rain_keeps_people_off_bikes():
+    pytest.importorskip("sklearn")
+    from ridegraph.cyclehire import demand_grid, demand_study
+
+    rng = np.random.default_rng(4)
+    stations = Stations(np.array([1, 2]), ["A", "B"], np.array([51.50, 51.51]),
+                        np.array([-0.10, -0.10]))  # fmt: skip
+    start = np.datetime64("2025-03-03T00:00", "s").astype(np.int64)
+    hours = 5 * 168
+    rain = (rng.random(hours) < 0.25).astype(float) * 3.0
+    starts, origins = [], []
+    for h in range(hours):
+        hod = h % 24
+        for station_no, peak in ((1, 8), (2, 18)):
+            rate = (1 + 8 * np.exp(-0.5 * ((hod - peak) / 2) ** 2)) * (0.2 if rain[h] else 1.0)
+            for _ in range(rng.poisson(rate)):
+                starts.append(start + h * 3600 + int(rng.integers(3600)))
+                origins.append(station_no)
+    n = len(starts)
+    rides = Rides(np.array(starts), np.full(n, 600.0), np.array(origins), np.full(n, 2))
+    grid = demand_grid(rides, stations)
+    # Line the conditions up with the grid's own hours, as conditions() does.
+    rain_on_grid = rain[grid.hours - start // 3600]
+    n_hours = len(rain_on_grid)
+    extra = np.column_stack(
+        [np.full(n_hours, 10.0), rain_on_grid, np.full(n_hours, 10.0), np.zeros(n_hours)]
+    )
+    results = demand_study(grid, test_hours=168, extra=extra)
+    with_weather = results["Gradient-boosted trees + weather and holidays"]["poisson_deviance"]
+    assert with_weather < results["Gradient-boosted trees (Poisson)"]["poisson_deviance"]

@@ -231,12 +231,14 @@ DEMAND_FEATURES = (
 
 
 def demand_rows(
-    grid: DemandGrid, hours: np.ndarray, usual: np.ndarray
+    grid: DemandGrid, hours: np.ndarray, usual: np.ndarray, extra: np.ndarray | None = None
 ) -> tuple[np.ndarray, np.ndarray]:
     """Features and targets for every square at each of ``hours`` (column indices).
 
     Everything a feature uses is known before the hour starts. ``usual`` is
     the mean count per square and hour of the week from the training weeks.
+    ``extra`` adds city-wide columns per hour (weather, holidays), indexed
+    like the grid's hours.
     """
     c = grid.counts.astype(np.float64)
     n_cells = c.shape[0]
@@ -256,6 +258,7 @@ def demand_rows(
                     c[:, h - 24],
                     c[:, h - 168],
                     c[:, h - 3 : h].sum(axis=1),
+                    *([] if extra is None else [np.full(n_cells, v) for v in extra[h]]),
                 ]
             )
         )
@@ -283,13 +286,18 @@ def poisson_deviance(y: np.ndarray, mu: np.ndarray) -> float:
 
 
 def demand_study(
-    grid: DemandGrid, *, test_hours: int = 14 * 24, seed: int = 0
+    grid: DemandGrid,
+    *,
+    test_hours: int = 14 * 24,
+    seed: int = 0,
+    extra: np.ndarray | None = None,
 ) -> dict[str, dict[str, float]]:
     """Forecast next-hour hires per square; train on the earlier weeks, test on the last.
 
     Compared with three forecasts that need no model: the usual count for
     that square and hour of the week, the same hour a week earlier, and the
-    last hour repeated.
+    last hour repeated. With ``extra`` (see ``conditions``), a second model
+    also sees the weather and bank holidays.
     """
     from sklearn.ensemble import HistGradientBoostingRegressor
 
@@ -301,23 +309,32 @@ def demand_study(
     usual = usual_counts(grid, train)
     X_train, y_train = demand_rows(grid, train, usual)
     X_test, y_test = demand_rows(grid, test, usual)
-    model = HistGradientBoostingRegressor(
-        loss="poisson",
-        max_iter=300,
-        learning_rate=0.06,
-        max_leaf_nodes=31,
-        min_samples_leaf=50,
-        early_stopping=True,
-        validation_fraction=0.1,
-        random_state=seed,
-    )
-    model.fit(X_train, y_train)
+
+    def fitted(X: np.ndarray) -> HistGradientBoostingRegressor:
+        model = HistGradientBoostingRegressor(
+            loss="poisson",
+            max_iter=300,
+            learning_rate=0.06,
+            max_leaf_nodes=31,
+            min_samples_leaf=50,
+            early_stopping=True,
+            validation_fraction=0.1,
+            random_state=seed,
+        )
+        return model.fit(X, y_train)
+
     forecasts = {
         "Same hour last week": X_test[:, 5],
         "Last hour repeated": X_test[:, 3],
         "Usual for this square and hour of the week": X_test[:, 2],
-        "Gradient-boosted trees (Poisson)": model.predict(X_test),
+        "Gradient-boosted trees (Poisson)": fitted(X_train).predict(X_test),
     }
+    if extra is not None:
+        X_train_w, _ = demand_rows(grid, train, usual, extra)
+        X_test_w, _ = demand_rows(grid, test, usual, extra)
+        forecasts["Gradient-boosted trees + weather and holidays"] = fitted(X_train_w).predict(
+            X_test_w
+        )
     n_cells = grid.counts.shape[0]
     city_actual = y_test.reshape(len(test), n_cells).sum(axis=1)
     results = {}
@@ -331,6 +348,42 @@ def demand_study(
             ),
         }
     return results
+
+
+def conditions(
+    grid: DemandGrid, weather_path: str | Path | None, holidays_path: str | Path | None
+) -> np.ndarray:
+    """City-wide conditions for each hour of the grid, one row per hour.
+
+    Columns: temperature (C), rain (mm), wind (km/h) from an Open-Meteo
+    hourly archive response, and whether the day is a bank holiday in England
+    and Wales (GOV.UK's ``bank-holidays.json``). Missing weather hours (the
+    clock change, gaps) take the previous hour's values.
+
+    The weather is what was observed in that hour. A live system would use the
+    forecast for the coming hour instead, which an hour ahead is close to it.
+    """
+    hours = grid.hours
+    out = np.full((len(hours), 4), np.nan)
+    if weather_path is not None:
+        data = json.loads(Path(weather_path).read_text())["hourly"]
+        at = {int(h): i for i, h in enumerate(hours)}
+        stamps = np.array(data["time"], dtype="datetime64[h]").astype(np.int64)
+        for k, name in enumerate(("temperature_2m", "precipitation", "wind_speed_10m")):
+            for stamp, value in zip(stamps.tolist(), data[name], strict=True):
+                if stamp in at and value is not None:
+                    out[at[stamp], k] = value
+        for k in range(3):
+            column = out[:, k]
+            for i in range(1, len(column)):
+                if np.isnan(column[i]):
+                    column[i] = column[i - 1]
+    out[:, 3] = 0.0
+    if holidays_path is not None:
+        events = json.loads(Path(holidays_path).read_text())["england-and-wales"]["events"]
+        days = {int(np.datetime64(e["date"], "D").astype(np.int64)) for e in events}
+        out[:, 3] = np.isin(hours // 24, list(days)).astype(float)
+    return out
 
 
 # -- trip times: how long a ride will take ------------------------------------------

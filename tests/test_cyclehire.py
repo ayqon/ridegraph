@@ -126,3 +126,39 @@ def test_demand_study_needs_enough_weeks():
     rides, stations = weekly_rides(2)
     with pytest.raises(ValueError, match="two weeks"):
         demand_study(demand_grid(rides, stations), test_hours=168)
+
+
+# -- trip times --------------------------------------------------------------------
+
+
+def test_trip_time_study_on_a_small_city():
+    pytest.importorskip("sklearn")
+    from ridegraph.cyclehire import trip_time_study
+    from ridegraph.synthetic import grid_network
+
+    network = grid_network(14, 14, seed=1)
+    rng = np.random.default_rng(3)
+    picks = rng.choice(network.num_nodes, 12, replace=False)
+    stations = Stations(
+        np.arange(1, 13), [f"S{i}" for i in range(12)], network.lat[picks], network.lon[picks]
+    )
+    n = 3000
+    a = rng.integers(1, 13, n)
+    b = (a + rng.integers(1, 12, n) - 1) % 12 + 1  # always a different station
+    electric = rng.random(n) < 0.3
+    start = np.datetime64("2025-03-03T06:00", "s").astype(np.int64) + np.sort(
+        rng.integers(0, 21 * 86_400, n)
+    )
+    rides = Rides(start, np.zeros(n), a, b, electric)
+    from ridegraph.cyclehire import crow_km
+
+    km = crow_km(rides, stations) * 1.3
+    speed = np.where(electric, 18.0, 13.0)  # km/h
+    rides = Rides(start, km / speed * 3600 * rng.uniform(0.9, 1.1, n) + 30, a, b, electric)
+    split = int(np.datetime64("2025-03-20T00:00", "s").astype(np.int64))
+    result = trip_time_study(rides, stations, network, test_from_s=split)
+    metrics = result["metrics"]
+    assert isinstance(metrics, dict)
+    learned = metrics["Gradient-boosted trees"]["mape_pct"]
+    assert learned < metrics["Straight line at typical speed"]["mape_pct"]
+    assert result["stations_on_map"] == 12

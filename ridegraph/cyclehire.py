@@ -21,7 +21,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .graph import haversine_m
+from .graph import RoadNetwork, haversine_m
 
 # Columns of the weekly journey files published since September 2022.
 JOURNEY_COLUMNS = (
@@ -331,3 +331,177 @@ def demand_study(
             ),
         }
     return results
+
+
+# -- trip times: how long a ride will take ------------------------------------------
+
+SNAP_M = 150.0  # a docking station further than this from any junction is off the map
+
+
+def station_nodes(network: RoadNetwork, stations: Stations) -> dict[int, int]:
+    """The junction nearest each docking station that lies on the map."""
+    from .graph import OffNetworkError, snap
+
+    nodes = {}
+    for number, lat, lon in zip(stations.number, stations.lat, stations.lon, strict=True):
+        try:
+            nodes[int(number)] = snap(network, float(lat), float(lon), max_m=SNAP_M)
+        except OffNetworkError:
+            continue
+    return nodes
+
+
+def route_km(network: RoadNetwork, nodes: dict[int, int], pairs: set[tuple[int, int]]) -> dict:
+    """Shortest street distance between docking stations, in kilometres.
+
+    Streets are treated as two-way: in central London many one-way streets let
+    cyclists ride against the flow, and the rest are a small detour. The
+    distance is a feature, not a route a rider is told to follow.
+    """
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import dijkstra
+
+    n = network.num_nodes
+    graph = coo_matrix(
+        (network.length_m.astype(np.float64), (network.src, network.dst)), shape=(n, n)
+    ).tocsr()
+    destinations: dict[int, set[int]] = {}
+    for a, b in pairs:
+        destinations.setdefault(a, set()).add(b)
+    origins = sorted(destinations)
+    found: dict[tuple[int, int], float] = {}
+    for start in range(0, len(origins), 64):
+        batch = origins[start : start + 64]
+        dist = dijkstra(graph, directed=False, indices=[nodes[a] for a in batch])
+        for row, a in enumerate(batch):
+            for b in destinations[a]:
+                d = dist[row, nodes[b]]
+                if np.isfinite(d):
+                    found[(a, b)] = d / 1000.0
+    return found
+
+
+TRIP_FEATURES = (
+    "street km",
+    "straight-line km",
+    "hour of day",
+    "day of week",
+    "e-bike",
+    "start latitude",
+    "start longitude",
+    "end latitude",
+    "end longitude",
+)
+
+
+def trip_time_study(
+    rides: Rides,
+    stations: Stations,
+    network: RoadNetwork,
+    *,
+    test_from_s: int,
+    seed: int = 0,
+) -> dict[str, object]:
+    """Predict ride durations; train on rides before ``test_from_s``, test on the rest.
+
+    Baselines that need no learning: straight-line distance or street distance
+    at the typical training speed, and the median of earlier rides between the
+    same two stations.
+    """
+    from sklearn.ensemble import HistGradientBoostingRegressor
+
+    from .eta import error_metrics
+
+    nodes = station_nodes(network, stations)
+    on_map = np.array(
+        [
+            int(a) in nodes and int(b) in nodes
+            for a, b in zip(rides.start_station, rides.end_station, strict=True)
+        ]
+    )
+    rides = rides.take(np.flatnonzero(on_map))
+    pairs = set(zip(rides.start_station.tolist(), rides.end_station.tolist(), strict=True))
+    km = route_km(network, nodes, pairs)
+    routed = np.array(
+        [
+            (a, b) in km
+            for a, b in zip(rides.start_station.tolist(), rides.end_station.tolist(), strict=True)
+        ]
+    )
+    rides = rides.take(np.flatnonzero(routed))
+    at = stations.index()
+    a = np.array([at[int(s)] for s in rides.start_station])
+    b = np.array([at[int(s)] for s in rides.end_station])
+    street = np.array(
+        [
+            km[(x, y)]
+            for x, y in zip(rides.start_station.tolist(), rides.end_station.tolist(), strict=True)
+        ]
+    )
+    crow = crow_km(rides, stations)
+    absolute_hour = rides.start_s // 3600
+    X = np.column_stack(
+        [
+            street,
+            crow,
+            rides.hour,
+            (absolute_hour // 24 + 3) % 7,
+            np.zeros(len(rides)) if rides.electric is None else rides.electric.astype(float),
+            stations.lat[a],
+            stations.lon[a],
+            stations.lat[b],
+            stations.lon[b],
+        ]
+    )
+    y = rides.duration_s
+    train = rides.start_s < test_from_s
+    test = ~train
+    if train.sum() < 1000 or test.sum() < 100:
+        raise ValueError("not enough rides on the map on each side of the split")
+
+    speed_street = float(np.median(street[train] / y[train]))
+    speed_crow = float(np.median(crow[train] / y[train]))
+    pair_history: dict[tuple[int, int], list[float]] = {}
+    for s0, s1, d in zip(
+        rides.start_station[train].tolist(), rides.end_station[train].tolist(), y[train].tolist(),
+        strict=True,
+    ):  # fmt: skip
+        pair_history.setdefault((s0, s1), []).append(d)
+    street_guess = street[test] / speed_street
+    pair_median = np.array(
+        [
+            np.median(pair_history[(s0, s1)]) if len(pair_history.get((s0, s1), [])) >= 5 else g
+            for s0, s1, g in zip(
+                rides.start_station[test].tolist(), rides.end_station[test].tolist(),
+                street_guess.tolist(), strict=True,
+            )
+        ]
+    )  # fmt: skip
+
+    model = HistGradientBoostingRegressor(
+        max_iter=400,
+        learning_rate=0.06,
+        max_leaf_nodes=31,
+        min_samples_leaf=40,
+        l2_regularization=1.0,
+        early_stopping=True,
+        validation_fraction=0.1,
+        random_state=seed,
+    )
+    model.fit(X[train], np.log(y[train]))
+    learned = np.exp(model.predict(X[test]))
+    observed = y[test]
+    metrics = {
+        "Straight line at typical speed": error_metrics(crow[test] / speed_crow, observed),
+        "Street distance at typical speed": error_metrics(street_guess, observed),
+        "Median of earlier rides, same two stations": error_metrics(pair_median, observed),
+        "Gradient-boosted trees": error_metrics(learned, observed),
+    }
+    return {
+        "metrics": metrics,
+        "rides_train": int(train.sum()),
+        "rides_test": int(test.sum()),
+        "stations_on_map": len(nodes),
+        "typical_kmh": speed_street * 3600,
+        "ebike_share_pct": float(X[:, 4].mean() * 100),
+    }

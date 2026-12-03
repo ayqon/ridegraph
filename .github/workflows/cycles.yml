@@ -1,0 +1,56 @@
+name: London cycle hire study
+
+# Real London demand and ride times from TfL's Santander Cycles data. Run by
+# hand: it downloads several weeks of journeys and only needs to run when the
+# study code or the chosen weeks change.
+on:
+  workflow_dispatch:
+    inputs:
+      weeks:
+        description: "Latest weeks of journeys to use"
+        default: "8"
+      test_weeks:
+        description: "Of those, the latest weeks held out for testing"
+        default: "2"
+
+permissions:
+  contents: read
+
+jobs:
+  study:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e ".[ml]"
+
+      - name: Restore OpenStreetMap downloads
+        uses: actions/cache@v4
+        with:
+          path: data/raw
+          key: osm-cities-v2-${{ hashFiles('ridegraph/overpass.py', 'ridegraph/cities.py') }}
+      - name: Build the London road graph
+        run: |
+          raw=$(python -c "from ridegraph.cities import get; print(get('london').raw_path)")
+          [ -f "$raw" ] || python -m ridegraph fetch --city london
+          python -m ridegraph build --city london
+
+      - name: Download journeys and docking stations
+        run: python scripts/fetch_cycle_hire.py --weeks "${{ github.event.inputs.weeks }}" --out data/cycles
+
+      - name: Run the study
+        run: |
+          python -m ridegraph cycle-study \
+            --stations data/cycles/bikepoint.json \
+            --journeys data/cycles/*JourneyDataExtract*.csv \
+            --test-weeks "${{ github.event.inputs.test_weeks }}" \
+            --out results/cycle-study.json
+          cat results/cycle-study.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cycle-study
+          path: results/

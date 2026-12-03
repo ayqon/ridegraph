@@ -31,7 +31,8 @@ the forecast uses only what was known before that hour began.
 | Last hour repeated | 8.728 | 2.14 | 76.1% |
 | Same hour last week | 8.614 | 1.84 | 60.3% |
 | Usual for this square and hour of the week | 1.870 | 1.49 | 38.2% |
-| Gradient-boosted trees (Poisson) | **1.677** | **1.43** | **34.1%** |
+| Gradient-boosted trees (Poisson) | 1.677 | **1.43** | 34.1% |
+| Gradient-boosted trees + weather and holidays | **1.569** | 1.44 | **23.9%** |
 
 The usual count for a square at that hour of the week is already a strong
 forecast, and the learned model improves on it by about 10% on Poisson
@@ -39,9 +40,17 @@ deviance (the standard measure for counts). It does so by blending the
 usual pattern with what has happened in the last few hours, so it reacts
 when a day turns out busier or quieter than normal.
 
-The city-wide error per hour is still large. Cycle hire depends heavily on
-the weather, and the model has no weather input; the test fortnight also
-includes the late May bank holiday. Both are the obvious next additions.
+**Weather matters most for the city as a whole.** Adding the hour's
+temperature, rain and wind (Open-Meteo) and whether the day is a bank
+holiday (GOV.UK) cuts the city-wide error per hour from 34.1% to 23.9%, and
+the Poisson deviance by a further 6%. A wet hour takes riders off bikes
+everywhere at once, which no amount of local history can anticipate. The
+error per square barely moves: at the level of one square in one hour,
+chance still dominates.
+
+The weather used is what was observed in each hour. A live system would use
+the forecast for the coming hour, which an hour ahead is close to it, so
+this slightly flatters the weather model.
 
 ## Ride times
 
@@ -94,9 +103,12 @@ python scripts/fetch_cycle_hire.py --weeks 8 --out data/cycles
 python -m ridegraph cycle-study \
   --stations data/cycles/bikepoint.json \
   --journeys data/cycles/*JourneyDataExtract*.csv \
+  --weather data/cycles/weather.json \
+  --holidays data/cycles/bank-holidays.json \
   --test-weeks 2 --out results/cycle-study.json
 ```
 
 Journey data and docking stations: Transport for London. Powered by TfL Open
-Data. Contains OS data © Crown copyright and database rights 2016 and Geomni
+Data. Weather data by [Open-Meteo.com](https://open-meteo.com/), licensed
+under CC BY 4.0. Bank holidays: GOV.UK, Open Government Licence. Contains OS data © Crown copyright and database rights 2016 and Geomni
 UK Map data © and database rights 2019.

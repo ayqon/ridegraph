@@ -602,7 +602,10 @@ def cmd_cycle_study(args: argparse.Namespace) -> int:
         f"  forecasting hires in {grid.counts.shape[0]} squares, "
         f"testing on the last {hours_tested} hours"
     )
-    demand = cyclehire.demand_study(grid, test_hours=hours_tested)
+    extra = None
+    if args.weather or args.holidays:
+        extra = cyclehire.conditions(grid, args.weather, args.holidays)
+    demand = cyclehire.demand_study(grid, test_hours=hours_tested, extra=extra)
     log("  predicting ride times")
     trips = cyclehire.trip_time_study(
         cyclehire.clean(rides, stations),
@@ -818,6 +821,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--stations", type=Path, required=True, help="saved TfL /BikePoint response")
     p.add_argument("--journeys", type=Path, nargs="+", required=True, help="weekly journey files")
     p.add_argument("--test-weeks", type=int, default=2, help="latest weeks held out for testing")
+    p.add_argument("--weather", type=Path, help="Open-Meteo hourly archive response")
+    p.add_argument("--holidays", type=Path, help="GOV.UK bank-holidays.json")
     p.add_argument("--out", type=Path, help="save the results as JSON (and a .md report)")
     p.set_defaults(func=cmd_cycle_study)
 

@@ -74,6 +74,7 @@ class Rides:
     duration_s: np.ndarray  # float64
     start_station: np.ndarray  # int64 station numbers
     end_station: np.ndarray
+    electric: np.ndarray | None = None  # bool: an e-bike rather than a classic bike
 
     def __len__(self) -> int:
         return len(self.start_s)
@@ -84,6 +85,7 @@ class Rides:
             self.duration_s[index],
             self.start_station[index],
             self.end_station[index],
+            None if self.electric is None else self.electric[index],
         )
 
     @property
@@ -102,6 +104,9 @@ def join_rides(parts: list[Rides]) -> Rides:
         np.concatenate([p.duration_s for p in parts]),
         np.concatenate([p.start_station for p in parts]),
         np.concatenate([p.end_station for p in parts]),
+        None
+        if any(p.electric is None for p in parts)
+        else np.concatenate([p.electric for p in parts if p.electric is not None]),
     )
 
 
@@ -112,7 +117,7 @@ def read_journeys(path: str | Path) -> Rides:
         missing = [c for c in JOURNEY_COLUMNS if c not in (reader.fieldnames or [])]
         if missing:
             raise ValueError(f"{path}: not a journey file in the 2022 layout (no {missing[0]!r})")
-        starts, durations, origins, destinations = [], [], [], []
+        starts, durations, origins, destinations, electric = [], [], [], [], []
         for row in reader:
             try:
                 origin = int(row["Start station number"])
@@ -124,12 +129,14 @@ def read_journeys(path: str | Path) -> Rides:
             durations.append(duration)
             origins.append(origin)
             destinations.append(destination)
+            electric.append("EBIKE" in row.get("Bike model", "").upper())
     start = np.array(starts, dtype="datetime64[m]").astype("datetime64[s]").astype(np.int64)
     return Rides(
         start,
         np.array(durations, dtype=np.float64),
         np.array(origins, dtype=np.int64),
         np.array(destinations, dtype=np.int64),
+        np.array(electric, dtype=bool),
     )
 
 

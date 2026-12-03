@@ -49,6 +49,7 @@ def test_reading_a_weekly_journey_file(tmp_path):
     assert rides.start_station.tolist() == [1023] and rides.end_station.tolist() == [200076]
     assert rides.duration_s.tolist() == [900.0]
     assert rides.hour.tolist() == [8.25]
+    assert rides.electric is not None and rides.electric.tolist() == [False]
 
 
 def test_older_layouts_are_refused(tmp_path):

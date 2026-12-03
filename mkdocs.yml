@@ -35,6 +35,7 @@ nav:
   - Road rules: road-rules.md
   - Results: writeup.md
   - New York study: nyc-study.md
+  - London cycle hire: london-cycles.md
   - HTTP API: http-api.md
   - Command line: cli.md
   - Python API: api.md

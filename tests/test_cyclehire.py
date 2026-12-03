@@ -162,3 +162,46 @@ def test_trip_time_study_on_a_small_city():
     learned = metrics["Gradient-boosted trees"]["mape_pct"]
     assert learned < metrics["Straight line at typical speed"]["mape_pct"]
     assert result["stations_on_map"] == 12
+
+
+def test_the_study_command_writes_a_report(tmp_path):
+    pytest.importorskip("sklearn")
+    from ridegraph.__main__ import main
+    from ridegraph.synthetic import grid_network
+
+    network = grid_network(14, 14, seed=1)
+    network.save(tmp_path / "net.npz")
+    rng = np.random.default_rng(7)
+    picks = rng.choice(network.num_nodes, 10, replace=False)
+    points = [
+        station(f"{100 + i:06d}", float(network.lat[p]), float(network.lon[p]), f"Dock {i}")
+        for i, p in enumerate(picks)
+    ]
+    (tmp_path / "bikepoint.json").write_text(json.dumps(points))
+    start = np.datetime64("2025-03-03T00:00", "m")
+    files = []
+    for week in range(5):
+        lines = [HEADER]
+        for k in range(900):
+            t = start + np.timedelta64(week * 7 * 1440 + int(rng.integers(7 * 1440)), "m")
+            a, b = rng.choice(10, 2, replace=False)
+            minutes = int(rng.integers(5, 25))
+            end = t + np.timedelta64(minutes, "m")
+            lines.append(
+                f"{k},{str(t).replace('T', ' ')},{100 + a:06d},Dock {a},"
+                f"{str(end).replace('T', ' ')},{100 + b:06d},Dock {b},1,CLASSIC,"
+                f"{minutes}m,{minutes * 60_000}"
+            )
+        path = tmp_path / f"{week}JourneyDataExtract.csv"
+        path.write_text("\n".join(lines) + "\n")
+        files.append(str(path))
+    out = tmp_path / "cycle.json"
+    code = main(
+        ["cycle-study", "--network", str(tmp_path / "net.npz"),
+         "--stations", str(tmp_path / "bikepoint.json"), "--journeys", *files,
+         "--test-weeks", "1", "--out", str(out)]
+    )  # fmt: skip
+    assert code == 0
+    saved = json.loads(out.read_text())
+    assert "Gradient-boosted trees (Poisson)" in saved["demand"]
+    assert "## Ride times" in out.with_suffix(".md").read_text()

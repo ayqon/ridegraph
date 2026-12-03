@@ -505,3 +505,34 @@ def trip_time_study(
         "typical_kmh": speed_street * 3600,
         "ebike_share_pct": float(X[:, 4].mean() * 100),
     }
+
+
+def study_markdown(demand: dict[str, dict[str, float]], trips: dict[str, object]) -> str:
+    """Both studies as a Markdown report."""
+    from .eta import metrics_markdown
+
+    lines = [
+        "## Hires per area, an hour ahead",
+        "",
+        "| Forecast | Poisson deviance | Mean abs. error per square | City-wide error per hour |",
+        "|---|---:|---:|---:|",
+    ]
+    for name, m in demand.items():
+        lines.append(
+            f"| {name} | {m['poisson_deviance']:.3f} | {m['mae_per_square']:.2f} "
+            f"| {m['city_hour_mape_pct']:.1f}% |"
+        )
+    metrics = trips["metrics"]
+    assert isinstance(metrics, dict)
+    lines += [
+        "",
+        "## Ride times",
+        "",
+        f"{trips['rides_train']:,} rides to learn from, {trips['rides_test']:,} later rides "
+        f"to test on, between {trips['stations_on_map']} docking stations on the map. "
+        f"Typical speed along the streets: {float(trips['typical_kmh']):.1f} km/h "  # type: ignore[arg-type]
+        f"({float(trips['ebike_share_pct']):.0f}% of rides on e-bikes).",  # type: ignore[arg-type]
+        "",
+        metrics_markdown(metrics),
+    ]
+    return "\n".join(lines)

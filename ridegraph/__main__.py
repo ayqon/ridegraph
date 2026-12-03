@@ -586,6 +586,39 @@ def cmd_nyc_eta(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_cycle_study(args: argparse.Namespace) -> int:
+    from . import cyclehire
+
+    log = lambda msg: print(msg, file=sys.stderr)  # noqa: E731
+    stations = cyclehire.read_stations(_require(args.stations, "a saved /BikePoint response"))
+    weeks = [cyclehire.read_journeys(_require(p, "a TfL journey file")) for p in args.journeys]
+    rides = cyclehire.join_rides(weeks)
+    log(f"  {len(rides):,} hires at {len(stations)} docking stations")
+    last = int(rides.start_s.max())
+    test_from = last - args.test_weeks * 7 * 86_400
+    grid = cyclehire.demand_grid(rides, stations)
+    hours_tested = int((last - test_from) // 3600)
+    log(
+        f"  forecasting hires in {grid.counts.shape[0]} squares, "
+        f"testing on the last {hours_tested} hours"
+    )
+    demand = cyclehire.demand_study(grid, test_hours=hours_tested)
+    log("  predicting ride times")
+    trips = cyclehire.trip_time_study(
+        cyclehire.clean(rides, stations),
+        stations,
+        _load_network(args.network),
+        test_from_s=test_from,
+    )
+    report = cyclehire.study_markdown(demand, trips)
+    print(report)
+    if args.out:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(json.dumps({"demand": demand, "trips": trips}, indent=2))
+        args.out.with_suffix(".md").write_text(report + "\n")
+    return 0
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     import os
 
@@ -777,6 +810,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--gnn-epochs", type=int, default=10)
     p.add_argument("--out", type=Path, help="save the results as JSON (and a .md report)")
     p.set_defaults(func=cmd_nyc_eta)
+
+    p = sub.add_parser(
+        "cycle-study", help="real London demand and ride times from Santander Cycles data"
+    )
+    p.add_argument("--network", type=Path, default=Path("data/central-london.npz"))
+    p.add_argument("--stations", type=Path, required=True, help="saved TfL /BikePoint response")
+    p.add_argument("--journeys", type=Path, nargs="+", required=True, help="weekly journey files")
+    p.add_argument("--test-weeks", type=int, default=2, help="latest weeks held out for testing")
+    p.add_argument("--out", type=Path, help="save the results as JSON (and a .md report)")
+    p.set_defaults(func=cmd_cycle_study)
 
     p = sub.add_parser("serve", help="run the HTTP routing API")
     p.add_argument("--network", type=Path, default=DEFAULT_NETWORK)

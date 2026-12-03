@@ -48,6 +48,8 @@ jobs:
             --stations data/cycles/bikepoint.json \
             --journeys data/cycles/*JourneyDataExtract*.csv \
             --test-weeks "${{ github.event.inputs.test_weeks }}" \
+            --weather data/cycles/weather.json \
+            --holidays data/cycles/bank-holidays.json \
             --out results/cycle-study.json
           cat results/cycle-study.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4

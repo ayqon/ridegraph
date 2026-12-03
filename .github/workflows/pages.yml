@@ -3,7 +3,14 @@ name: Deploy site
 on:
   push:
     branches: [main]
-    paths: ["web/**", "ridegraph/**", "docs/**", "mkdocs.yml", ".github/workflows/pages.yml"]
+    paths:
+      - "web/**"
+      - "ridegraph/**"
+      - "!ridegraph/nyc.py" # study code: not part of the site
+      - "!ridegraph/cyclehire.py"
+      - "docs/**"
+      - "mkdocs.yml"
+      - ".github/workflows/pages.yml"
   workflow_dispatch:
 
 permissions:
@@ -35,7 +42,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: web/data
-          key: webdata-${{ hashFiles('ridegraph/**/*.py', 'pyproject.toml', '.github/workflows/pages.yml') }}
+          key: webdata-${{ hashFiles('ridegraph/**/*.py', '!ridegraph/nyc.py', '!ridegraph/cyclehire.py', 'pyproject.toml') }}
 
       # Reuse the OpenStreetMap downloads between deploys so the shared
       # Overpass servers are only queried when a query or a city changes.

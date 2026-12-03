@@ -73,3 +73,55 @@ def test_cleaning_keeps_rides_that_look_like_journeys():
     # 1.1 km in 5 min is fine; same dock, too short, 0 km apart (station 3 sits
     # on station 1), walking pace and an unknown station are not.
     assert clean(rides, stations).end_station.tolist() == [2]
+
+
+# -- demand ----------------------------------------------------------------------
+
+
+def weekly_rides(weeks: int, seed: int = 0) -> tuple[Rides, Stations]:
+    """Hires at two stations a kilometre apart with a strong daily rhythm."""
+    rng = np.random.default_rng(seed)
+    stations = Stations(np.array([1, 2]), ["A", "B"], np.array([51.50, 51.51]),
+                        np.array([-0.10, -0.10]))  # fmt: skip
+    start = np.datetime64("2025-03-03T00:00", "s").astype(np.int64)  # a Monday
+    starts, origins = [], []
+    for h in range(weeks * 168):
+        hod = h % 24
+        for station_no, peak in ((1, 8), (2, 18)):
+            rate = 0.5 + 6 * np.exp(-0.5 * ((hod - peak) / 1.5) ** 2)
+            for _ in range(rng.poisson(rate)):
+                starts.append(start + h * 3600 + int(rng.integers(3600)))
+                origins.append(station_no)
+    n = len(starts)
+    rides = Rides(np.array(starts), np.full(n, 600.0), np.array(origins),
+                  np.where(np.array(origins) == 1, 2, 1))  # fmt: skip
+    return rides, stations
+
+
+def test_demand_grid_counts_every_hire_once():
+    from ridegraph.cyclehire import demand_grid
+
+    rides, stations = weekly_rides(1)
+    grid = demand_grid(rides, stations)
+    assert grid.counts.sum() == len(rides)
+    assert grid.counts.shape[0] == 2  # two squares; the last quiet hour may be empty
+    assert grid.cell_of_station[1] != grid.cell_of_station[2]
+
+
+def test_demand_study_beats_repeating_the_last_hour():
+    pytest.importorskip("sklearn")
+    from ridegraph.cyclehire import demand_grid, demand_study
+
+    rides, stations = weekly_rides(5)
+    results = demand_study(demand_grid(rides, stations), test_hours=168)
+    model = results["Gradient-boosted trees (Poisson)"]["poisson_deviance"]
+    assert model < results["Last hour repeated"]["poisson_deviance"]
+    assert set(results) >= {"Usual for this square and hour of the week", "Same hour last week"}
+
+
+def test_demand_study_needs_enough_weeks():
+    from ridegraph.cyclehire import demand_grid, demand_study
+
+    rides, stations = weekly_rides(2)
+    with pytest.raises(ValueError, match="two weeks"):
+        demand_study(demand_grid(rides, stations), test_hours=168)

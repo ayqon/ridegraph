@@ -170,3 +170,157 @@ def clean(
     rides = rides.take(np.flatnonzero(keep))
     kmh = crow_km(rides, stations) / (rides.duration_s / 3600.0)
     return rides.take(np.flatnonzero((kmh >= min_kmh) & (kmh <= max_kmh)))
+
+
+# -- demand: hires per area, an hour ahead ------------------------------------------
+
+
+@dataclass(frozen=True)
+class DemandGrid:
+    """Hourly hire counts per square of the city: ``counts[cell, hour]``."""
+
+    counts: np.ndarray  # int32 (cells, hours)
+    first_hour: int  # hours since 1970-01-01 00:00, local time, of column 0
+    cell_of_station: dict[int, int]
+    cell_m: float
+
+    @property
+    def hours(self) -> np.ndarray:
+        return self.first_hour + np.arange(self.counts.shape[1])
+
+
+def demand_grid(rides: Rides, stations: Stations, *, cell_m: float = 500.0) -> DemandGrid:
+    """Count hires leaving each ``cell_m`` square in each hour.
+
+    Every hire counts here, round trips and leisure rides included: they are
+    all demand for a bike at that dock at that time.
+    """
+    lat0, lon0 = float(stations.lat.min()), float(stations.lon.min())
+    dlat = cell_m / 111_320.0
+    dlon = cell_m / (111_320.0 * np.cos(np.radians(float(stations.lat.mean()))))
+    row = ((stations.lat - lat0) // dlat).astype(np.int64)
+    col = ((stations.lon - lon0) // dlon).astype(np.int64)
+    squares, cell = np.unique(row * 100_000 + col, return_inverse=True)
+    cell_of_station = {int(n): int(c) for n, c in zip(stations.number, cell, strict=True)}
+    known = np.isin(rides.start_station, stations.number)
+    rides = rides.take(np.flatnonzero(known))
+    hour = rides.start_s // 3600
+    first = int(hour.min())
+    counts = np.zeros((len(squares), int(hour.max()) - first + 1), dtype=np.int32)
+    cells = np.array([cell_of_station[int(s)] for s in rides.start_station], dtype=np.int64)
+    np.add.at(counts, (cells, hour - first), 1)
+    return DemandGrid(counts, first, cell_of_station, cell_m)
+
+
+DEMAND_FEATURES = (
+    "hour of day",
+    "day of week",
+    "usual for this square at this hour of the week",
+    "last hour",
+    "same hour yesterday",
+    "same hour last week",
+    "last three hours",
+)
+
+
+def demand_rows(
+    grid: DemandGrid, hours: np.ndarray, usual: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """Features and targets for every square at each of ``hours`` (column indices).
+
+    Everything a feature uses is known before the hour starts. ``usual`` is
+    the mean count per square and hour of the week from the training weeks.
+    """
+    c = grid.counts.astype(np.float64)
+    n_cells = c.shape[0]
+    absolute = grid.first_hour + hours
+    hour_of_day = absolute % 24
+    day = (absolute // 24 + 3) % 7  # Monday is 0
+    hour_of_week = day * 24 + hour_of_day
+    blocks = []
+    for h, hod, dow, how in zip(hours, hour_of_day, day, hour_of_week, strict=True):
+        blocks.append(
+            np.column_stack(
+                [
+                    np.full(n_cells, hod),
+                    np.full(n_cells, dow),
+                    usual[:, how],
+                    c[:, h - 1],
+                    c[:, h - 24],
+                    c[:, h - 168],
+                    c[:, h - 3 : h].sum(axis=1),
+                ]
+            )
+        )
+    X = np.concatenate(blocks)
+    y = np.concatenate([c[:, h] for h in hours])
+    return X, y
+
+
+def usual_counts(grid: DemandGrid, hours: np.ndarray) -> np.ndarray:
+    """Mean count per square for each of the 168 hours of the week, over ``hours``."""
+    absolute = grid.first_hour + hours
+    hour_of_week = ((absolute // 24 + 3) % 7) * 24 + absolute % 24
+    total = np.zeros((grid.counts.shape[0], 168))
+    seen = np.zeros(168)
+    np.add.at(total.T, hour_of_week, grid.counts[:, hours].T)
+    np.add.at(seen, hour_of_week, 1)
+    return total / np.maximum(seen, 1)
+
+
+def poisson_deviance(y: np.ndarray, mu: np.ndarray) -> float:
+    mu = np.maximum(mu, 1e-6)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        term = np.where(y > 0, y * np.log(y / mu), 0.0)
+    return float(np.mean(2 * (term - (y - mu))))
+
+
+def demand_study(
+    grid: DemandGrid, *, test_hours: int = 14 * 24, seed: int = 0
+) -> dict[str, dict[str, float]]:
+    """Forecast next-hour hires per square; train on the earlier weeks, test on the last.
+
+    Compared with three forecasts that need no model: the usual count for
+    that square and hour of the week, the same hour a week earlier, and the
+    last hour repeated.
+    """
+    from sklearn.ensemble import HistGradientBoostingRegressor
+
+    total_hours = grid.counts.shape[1]
+    if total_hours < test_hours + 168 * 2:
+        raise ValueError("need at least two weeks of training data before the test period")
+    train = np.arange(168, total_hours - test_hours)
+    test = np.arange(total_hours - test_hours, total_hours)
+    usual = usual_counts(grid, train)
+    X_train, y_train = demand_rows(grid, train, usual)
+    X_test, y_test = demand_rows(grid, test, usual)
+    model = HistGradientBoostingRegressor(
+        loss="poisson",
+        max_iter=300,
+        learning_rate=0.06,
+        max_leaf_nodes=31,
+        min_samples_leaf=50,
+        early_stopping=True,
+        validation_fraction=0.1,
+        random_state=seed,
+    )
+    model.fit(X_train, y_train)
+    forecasts = {
+        "Same hour last week": X_test[:, 5],
+        "Last hour repeated": X_test[:, 3],
+        "Usual for this square and hour of the week": X_test[:, 2],
+        "Gradient-boosted trees (Poisson)": model.predict(X_test),
+    }
+    n_cells = grid.counts.shape[0]
+    city_actual = y_test.reshape(len(test), n_cells).sum(axis=1)
+    results = {}
+    for name, mu in forecasts.items():
+        city = mu.reshape(len(test), n_cells).sum(axis=1)
+        results[name] = {
+            "poisson_deviance": poisson_deviance(y_test, mu),
+            "mae_per_square": float(np.mean(np.abs(mu - y_test))),
+            "city_hour_mape_pct": float(
+                np.mean(np.abs(city - city_actual) / np.maximum(city_actual, 1)) * 100
+            ),
+        }
+    return results

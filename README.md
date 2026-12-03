@@ -135,6 +135,7 @@ type checking and the full suite on Python 3.10, 3.12 and 3.13.
 - [Road rules and driving behaviour](docs/road-rules.md): what the router obeys, what it does not yet, and how each rule fits
 - [Write-up](docs/writeup.md): what the results show
 - [New York study](docs/nyc-study.md): arrival times on real taxi trips
+- [London cycle hire](docs/london-cycles.md): real London demand and ride times
 - [HTTP API](docs/http-api.md)
 
 ## Citing

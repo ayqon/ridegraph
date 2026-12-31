@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ridegraph"
-version = "1.0.0"
+version = "1.1.0"
 description = "Quickest routes, live closures, learned ETAs and ride dispatch on real road networks, built from first principles."
 readme = "README.md"
 requires-python = ">=3.10"

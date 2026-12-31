@@ -9,7 +9,7 @@ authors:
 repository-code: "https://github.com/ayqon/ridegraph"
 url: "https://ridegraph.dev"
 license: MIT
-version: 1.0.0
+version: 1.1.0
 doi: 10.5281/zenodo.23966468
 identifiers:
   - type: doi
@@ -18,7 +18,7 @@ identifiers:
   - type: doi
     value: 10.5281/zenodo.23966469
     description: Ridegraph 1.0.0
-date-released: "2026-11-05"
+date-released: "2027-01-01"
 keywords:
   - routing
   - shortest paths

@@ -6,7 +6,17 @@ import json
 
 import numpy as np
 
-from ridegraph.vienna import austrian_holidays, conditions, easter, read_counts
+from ridegraph.vienna import (
+    Counts,
+    austrian_holidays,
+    conditions,
+    easter,
+    forecast_rows,
+    forecast_study,
+    read_counts,
+    study_markdown,
+    usual_counts,
+)
 
 CITY_FILE = (
     "\ufeffDatum;Argentinierstraße;Opernring Innen;Opernring Außen;Opernring;Steinitzsteg\r\n"
@@ -74,3 +84,52 @@ def test_conditions_without_weather_still_know_the_holidays():
     out = conditions(np.array([day("2025-12-24"), day("2025-12-25")]), None)
     assert np.isnan(out[:, :4]).all()
     assert out[:, 4].tolist() == [0.0, 1.0]
+
+
+def rainy_city(seed: int = 0) -> tuple[Counts, np.ndarray]:
+    """Three years of three stations where rain and holidays keep riders at home."""
+    rng = np.random.default_rng(seed)
+    days = np.arange(day("2021-01-01"), day("2023-12-31") + 1)
+    extra = conditions(days, None)
+    extra[:, 0] = 10 + 10 * np.sin((days % 365) / 365 * 2 * np.pi - 1.8)
+    extra[:, 1] = rng.gamma(0.4, 5, len(days))
+    extra[:, 2], extra[:, 3] = 20.0, 5.0
+    weekday = np.where((days + 3) % 7 < 5, 1.5, 0.5)
+    level = np.array([2000, 800, 300])[:, None]
+    rate = (
+        level * weekday * np.exp(0.04 * extra[:, 0] - 0.05 * extra[:, 1]) * (1 - 0.5 * extra[:, 4])
+    )
+    counts = rng.poisson(rate).astype(float)
+    counts[1, 100:130] = np.nan  # a counter down for a month
+    return Counts(["a", "b", "c"], days, counts), extra
+
+
+def test_usual_counts_skip_missing_days():
+    days = np.arange(day("2024-01-01"), day("2024-01-15"))  # starts on a Monday
+    counts = np.full((1, len(days)), 100.0)
+    counts[0, 7] = 300.0
+    counts[0, 0] = np.nan
+    usual = usual_counts(Counts(["a"], days, counts), np.arange(len(days)))
+    assert usual[0, 0, 0] == 300.0  # the Monday that was counted
+    assert usual[0, 1, 0] == 100.0
+
+
+def test_forecast_rows_look_only_backwards():
+    city, _ = rainy_city()
+    usual = usual_counts(city, np.arange(28, 400))
+    X, y, cols = forecast_rows(city, np.array([400, 401]), usual)
+    assert X.shape == (6, 7) and len(y) == 6
+    assert X[0, 4] == city.counts[0, 399] and X[0, 5] == city.counts[0, 393]
+    assert np.isclose(X[0, 6], city.counts[0, 372:400].mean())
+    assert cols.tolist() == [400, 401, 400, 401, 400, 401]
+
+
+def test_weather_makes_the_forecast_better():
+    city, extra = rainy_city()
+    study = forecast_study(city, test_year=2023, extra=extra)
+    f = study["forecasts"]
+    assert study["days_tested"] == 365
+    trees = f["Gradient-boosted trees"]["city_day_pct"]
+    assert f["Gradient-boosted trees + weather and holidays"]["city_day_pct"] < trees / 2
+    report = study_markdown(study)
+    assert "On wet days" in report and "Yesterday repeated" in report

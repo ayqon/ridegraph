@@ -14,6 +14,7 @@ https://www.wien.gv.at/gogv/l9ogdradverkehrszaehlungen
 from __future__ import annotations
 
 import json
+import warnings
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -136,3 +137,190 @@ def conditions(days: np.ndarray, weather_path: str | Path | None) -> np.ndarray:
     holidays = austrian_holidays(range(int(years.min()), int(years.max()) + 1))
     out[:, 4] = np.isin(days, list(holidays)).astype(float)
     return out
+
+
+# -- forecasting tomorrow's count ---------------------------------------------------
+
+FEATURES = (
+    "station",
+    "weekday",
+    "day_of_year",
+    "usual",  # mean count for this station, weekday and month in the training years
+    "yesterday",
+    "last_week",  # same weekday a week earlier
+    "last_four_weeks",  # mean over the 28 days before, which follows new cycle lanes
+)
+WET_MM = 5.0  # a day with at least this much rain counts as wet
+
+
+def _calendar(days: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    dates = days.astype("datetime64[D]")
+    weekday = (days + 3) % 7  # 1970-01-01 was a Thursday; Monday is 0
+    month = dates.astype("datetime64[M]").astype(int) % 12
+    day_of_year = (dates - dates.astype("datetime64[Y]")).astype(int)
+    return weekday, month, day_of_year
+
+
+def usual_counts(counts: Counts, train: np.ndarray) -> np.ndarray:
+    """Mean count per station, weekday and month over the training days: (stations, 7, 12)."""
+    weekday, month, _ = _calendar(counts.days)
+    out = np.full((len(counts.names), 7, 12), np.nan)
+    for w in range(7):
+        for m in range(12):
+            cols = train[(weekday[train] == w) & (month[train] == m)]
+            if len(cols):
+                block = counts.counts[:, cols]
+                seen = (~np.isnan(block)).sum(axis=1)
+                total = np.nansum(block, axis=1)
+                out[:, w, m] = np.where(seen > 0, total / np.maximum(seen, 1), np.nan)
+    return out
+
+
+def forecast_rows(
+    counts: Counts,
+    days: np.ndarray,
+    usual: np.ndarray,
+    extra: np.ndarray | None = None,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Features and targets for every station on the given day indices.
+
+    Returns (X, y, day index per row), keeping only rows with a count to
+    predict. Days must be at least 28 into the record.
+    """
+    n = len(counts.names)
+    c = counts.counts
+    weekday, month, day_of_year = _calendar(counts.days)
+    stations = np.repeat(np.arange(n), len(days))
+    cols = np.tile(days, n)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)  # a station down for 28 days
+        window = np.stack([np.nanmean(c[:, d - 28 : d], axis=1) for d in days], axis=1)
+    X = np.column_stack(
+        [
+            stations,
+            weekday[cols],
+            day_of_year[cols],
+            usual[stations, weekday[cols], month[cols]],
+            c[stations, cols - 1],
+            c[stations, cols - 7],
+            window.reshape(-1),
+        ]
+    ).astype(float)
+    if extra is not None:
+        X = np.column_stack([X, extra[cols]])
+    y = c[stations, cols]
+    keep = ~np.isnan(y)
+    return X[keep], y[keep], cols[keep]
+
+
+def _errors(y: np.ndarray, mu: np.ndarray, cols: np.ndarray, wet: np.ndarray | None) -> dict:
+    pct = np.abs(mu - y) / y * 100
+    out = {
+        "mape_pct": float(np.mean(pct)),
+        "p90_pct": float(np.percentile(pct, 90)),
+        "mae_bikes": float(np.mean(np.abs(mu - y))),
+    }
+    order, starts = np.unique(cols, return_index=True)
+    city = np.add.reduceat(y[np.argsort(cols, kind="stable")], starts)
+    guess = np.add.reduceat(mu[np.argsort(cols, kind="stable")], starts)
+    city_pct = np.abs(guess - city) / city * 100
+    out["city_day_pct"] = float(np.mean(city_pct))
+    if wet is not None:
+        on_wet = wet[order]
+        out["city_wet_day_pct"] = float(np.mean(city_pct[on_wet])) if on_wet.any() else np.nan
+    return out
+
+
+def forecast_study(
+    counts: Counts,
+    *,
+    test_year: int,
+    seed: int = 0,
+    extra: np.ndarray | None = None,
+) -> dict[str, object]:
+    """Forecast each station's count a day ahead; train on earlier years, test on one.
+
+    Compared with three forecasts that need no model: the usual count for
+    that station, weekday and month, the same weekday a week earlier, and
+    yesterday repeated. All are scored on the same station-days: those where
+    every one of them has a value. With ``extra`` (see ``conditions``), a
+    second model also sees the weather and public holidays.
+    """
+    from sklearn.ensemble import HistGradientBoostingRegressor
+
+    years = counts.days.astype("datetime64[D]").astype("datetime64[Y]").astype(int) + 1970
+    index = np.arange(len(counts.days))
+    train = index[(index >= 28) & (years < test_year)]
+    test = index[(index >= 28) & (years == test_year)]
+    if len(train) < 365 or len(test) == 0:
+        raise ValueError("need at least a year of training data and some days in the test year")
+    usual = usual_counts(counts, train)
+
+    def fitted(X: np.ndarray, y: np.ndarray) -> HistGradientBoostingRegressor:
+        model = HistGradientBoostingRegressor(
+            loss="poisson",
+            max_iter=400,
+            learning_rate=0.05,
+            max_leaf_nodes=31,
+            min_samples_leaf=40,
+            categorical_features=[0],
+            early_stopping=True,
+            validation_fraction=0.1,
+            random_state=seed,
+        )
+        return model.fit(X, y)
+
+    X_train, y_train, _ = forecast_rows(counts, train, usual)
+    X_test, y_test, cols = forecast_rows(counts, test, usual)
+    fair = ~np.isnan(X_test[:, 3:6]).any(axis=1)
+    forecasts = {
+        "Same weekday last week": X_test[:, 5],
+        "Yesterday repeated": X_test[:, 4],
+        "Usual for this station, weekday and month": X_test[:, 3],
+        "Gradient-boosted trees": fitted(X_train, y_train).predict(X_test),
+    }
+    wet = None
+    if extra is not None:
+        Xw_train, _, _ = forecast_rows(counts, train, usual, extra)
+        Xw_test, _, _ = forecast_rows(counts, test, usual, extra)
+        model = fitted(Xw_train, y_train)
+        forecasts["Gradient-boosted trees + weather and holidays"] = model.predict(Xw_test)
+        wet = extra[:, 1] >= WET_MM
+    results = {
+        name: _errors(y_test[fair], mu[fair], cols[fair], wet) for name, mu in forecasts.items()
+    }
+    return {
+        "stations": len(counts.names),
+        "train_days": len(train),
+        "test_year": test_year,
+        "station_days_tested": int(fair.sum()),
+        "days_tested": len(np.unique(cols[fair])),
+        "wet_days_tested": int(wet[np.unique(cols[fair])].sum()) if wet is not None else 0,
+        "forecasts": results,
+    }
+
+
+def study_markdown(study: dict) -> str:
+    """The forecast study as a Markdown report."""
+    forecasts = study["forecasts"]
+    wet = study["wet_days_tested"] > 0
+    lines = [
+        f"## Bikes per counting station, a day ahead ({study['test_year']})",
+        "",
+        f"{study['stations']} stations, {study['train_days']:,} days to learn from, "
+        f"{study['station_days_tested']:,} station-days tested over {study['days_tested']} days"
+        + (f", {study['wet_days_tested']} of them wet (5 mm of rain or more)." if wet else "."),
+        "",
+        "| Forecast | Mean abs. % error | 90th pct. % error | Mean abs. error (bikes) "
+        "| City-wide error per day |" + (" On wet days |" if wet else ""),
+        "|---|---:|---:|---:|---:|" + ("---:|" if wet else ""),
+    ]
+    for name, m in forecasts.items():
+        row = (
+            f"| {name} | {m['mape_pct']:.1f}% | {m['p90_pct']:.1f}% | {m['mae_bikes']:.0f} "
+            f"| {m['city_day_pct']:.1f}% |"
+        )
+        if wet:
+            row += f" {m['city_wet_day_pct']:.1f}% |"
+        lines.append(row)
+    return "\n".join(lines)

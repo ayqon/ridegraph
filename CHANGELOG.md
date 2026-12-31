@@ -14,6 +14,12 @@ uses [semantic versioning](https://semver.org/).
 - Junctions with a banned turn are marked on the map when turn costs are on.
 - New York study on real TLC taxi trips, with a zone-pair median baseline and
   a model that combines that history with the route.
+- London cycle hire study on TfL's Santander Cycles records: hires per area
+  an hour ahead, and ride times between docking stations.
+- Weather (Open-Meteo) and bank holidays as inputs to the London demand
+  forecast.
+- Vienna bike counter study on Stadt Wien's open data: each station's count
+  a day ahead, with the weather and Austria's public holidays.
 
 ### Fixed
 - Route pins no longer reappear in other tabs when the map is moved.

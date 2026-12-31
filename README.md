@@ -65,7 +65,10 @@ earlier trips between the same zones 31%, and the learned model 28%; see [the Ne
 arrival-time and dispatch results above use simulated trips, because real
 trip data for London is not public. The simulated city's speeds are checked
 against Department for Transport and TomTom figures; see
-[How it works](docs/how-it-works.md) for details.
+[How it works](docs/how-it-works.md) for details. On Vienna's public bike
+counters, a day-ahead forecast that knows the weather and Austria's public
+holidays is 17% off per station, against 33% without them; see
+[the Vienna study](docs/vienna-cycles.md).
 
 ## Quick start
 
@@ -136,6 +139,7 @@ type checking and the full suite on Python 3.10, 3.12 and 3.13.
 - [Write-up](docs/writeup.md): what the results show
 - [New York study](docs/nyc-study.md): arrival times on real taxi trips
 - [London cycle hire](docs/london-cycles.md): real London demand and ride times
+- [Vienna bike counters](docs/vienna-cycles.md): day-ahead demand in Austria from the city's counters
 - [HTTP API](docs/http-api.md)
 
 ## Citing

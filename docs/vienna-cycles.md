@@ -1,0 +1,91 @@
+# Real Vienna demand: the city's bike counters
+
+The London study uses one city's bike hire records. Vienna publishes a
+different kind of open record: how many bikes pass each of its permanent
+counting stations every day, going back to 2013. Thirteen years at the same
+places make it a good test of a question every demand forecast has to
+answer: how much of tomorrow is set by habit, and how much by the weather
+and the calendar?
+
+## Data
+
+| | |
+|---|---|
+| Period | 1 January 2013 to 31 December 2025, one count per station per day |
+| Stations | 19 permanent counters, from the Ring and the Danube Canal to the Liesingbach path |
+| Training | 2013 to 2024 (4,355 days) |
+| Test year | 2025, never seen in training: 6,198 station-days |
+
+A day with a count of zero is treated as a day the counter was down: every
+station is on a busy route. The file's Opernring total is left out because
+it only adds up the two Opernring counters.
+
+## Bikes per station, a day ahead
+
+For each station and each day of 2025, the forecast uses only what was known
+the evening before: the counts so far, the calendar and, for the last model,
+that day's weather and whether it is a public holiday. All forecasts are
+scored on the same station-days.
+
+| Forecast | Mean abs. % error | 90th pct. % error | Mean abs. error (bikes) | City-wide error per day | On wet days |
+|---|---:|---:|---:|---:|---:|
+| Same weekday last week | 51.2% | 93.7% | 663 | 56.5% | 60.0% |
+| Yesterday repeated | 39.0% | 74.9% | 581 | 43.8% | 49.8% |
+| Usual for this station, weekday and month | 43.8% | 67.7% | 647 | 52.5% | 50.5% |
+| Gradient-boosted trees | 33.1% | 61.8% | 450 | 33.7% | 36.6% |
+| Gradient-boosted trees + weather and holidays | **17.1%** | **34.4%** | **266** | **20.2%** | **23.7%** |
+
+"City-wide" adds up all stations for the day; "wet days" are the 43 days of
+2025 with at least 5 mm of rain.
+
+**Vienna's cycling swings far more from day to day than London's bike
+hire.** On Wednesday 10 September 2025 the counters recorded about 32,000
+bikes; a week earlier, 72,000. None of the forecasts that rely on habit can
+see that coming, which is why the usual count for the station, weekday and
+month is more than 40% off on an average day, and why yesterday's count
+beats last week's: the weather tends to last a day or two.
+
+**The learned model alone gets the error down to a third,** by blending
+the usual pattern with the last few days and the last four weeks, which
+also follows the growth at stations on new cycle lanes.
+
+**Weather and holidays halve what is left.** Adding the day's mean
+temperature, rain, strongest wind, hours of sun (Open-Meteo) and Austria's
+public holidays cuts the error per station from 33.1% to 17.1% and the
+city-wide error from 33.7% to 20.2%. That is a much larger gain than in
+London, where the forecast was an hour ahead for each 500 m square. A whole day at a
+counter on a main route averages away most of the chance that remains at
+that scale, so what is left is mostly weather. Wet days stay the hardest:
+how much it rains, and when, matters more than whether it rains.
+
+The weather used is what was observed that day. A live system would use the
+forecast made the evening before, which is close but slightly worse, so
+this flatters the weather model somewhat. The holidays are exact: they are
+computed from the calendar, including the Easter-based ones.
+
+## What this is useful for
+
+Cities size cycle lanes, plan winter clearing and judge new routes from
+these counts; a reliable day-ahead forecast also tells a bike-share or
+delivery fleet in Vienna how much cycling to expect tomorrow. Together with
+the London study it shows the same method working on a second country's
+open data with no changes beyond reading the file.
+
+## Reproducing
+
+The study runs in GitHub Actions (the *Vienna bike counter study* workflow,
+started by hand), or locally:
+
+```bash
+pip install -e ".[ml]"
+python scripts/fetch_vienna_counts.py --out data/vienna
+python -m ridegraph vienna-study \
+  --counts data/vienna/counts.csv \
+  --weather data/vienna/weather.json \
+  --out results/vienna-study.json
+```
+
+Bike counts: Stadt Wien, [Radverkehrszählungen
+Wien](https://www.data.gv.at/datasets/2e9f926c-f688-4889-856d-5e6935440c28),
+licensed under CC BY 4.0. Weather data by
+[Open-Meteo.com](https://open-meteo.com/), licensed under CC BY 4.0.

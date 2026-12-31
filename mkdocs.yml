@@ -36,6 +36,7 @@ nav:
   - Results: writeup.md
   - New York study: nyc-study.md
   - London cycle hire: london-cycles.md
+  - Vienna bike counters: vienna-cycles.md
   - HTTP API: http-api.md
   - Command line: cli.md
   - Python API: api.md

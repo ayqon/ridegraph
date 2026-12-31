@@ -622,6 +622,25 @@ def cmd_cycle_study(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_vienna_study(args: argparse.Namespace) -> int:
+    from . import vienna
+
+    log = lambda msg: print(msg, file=sys.stderr)  # noqa: E731
+    counts = vienna.read_counts(_require(args.counts, "the city's bike count CSV"))
+    first, last = counts.days[[0, -1]].astype("datetime64[D]")
+    log(f"  {len(counts.names)} counting stations, {first} to {last}")
+    test_year = args.test_year or int(str(last)[:4]) - (str(last)[5:] != "12-31")
+    extra = vienna.conditions(counts.days, args.weather) if args.weather else None
+    study = vienna.forecast_study(counts, test_year=test_year, extra=extra)
+    report = vienna.study_markdown(study)
+    print(report)
+    if args.out:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(json.dumps(study, indent=2))
+        args.out.with_suffix(".md").write_text(report + "\n")
+    return 0
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     import os
 
@@ -825,6 +844,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--holidays", type=Path, help="GOV.UK bank-holidays.json")
     p.add_argument("--out", type=Path, help="save the results as JSON (and a .md report)")
     p.set_defaults(func=cmd_cycle_study)
+
+    p = sub.add_parser("vienna-study", help="real Vienna demand from the city's bike counters")
+    p.add_argument("--counts", type=Path, required=True, help="Stadt Wien daily count CSV")
+    p.add_argument("--test-year", type=int, help="year held out for testing (default: last full)")
+    p.add_argument("--weather", type=Path, help="Open-Meteo daily archive response")
+    p.add_argument("--out", type=Path, help="save the results as JSON (and a .md report)")
+    p.set_defaults(func=cmd_vienna_study)
 
     p = sub.add_parser("serve", help="run the HTTP routing API")
     p.add_argument("--network", type=Path, default=DEFAULT_NETWORK)

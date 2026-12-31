@@ -133,3 +133,20 @@ def test_weather_makes_the_forecast_better():
     assert f["Gradient-boosted trees + weather and holidays"]["city_day_pct"] < trees / 2
     report = study_markdown(study)
     assert "On wet days" in report and "Yesterday repeated" in report
+
+
+def test_vienna_study_command(tmp_path, capsys):
+    from ridegraph.__main__ import main
+
+    city, extra = rainy_city()
+    lines = ["Datum;" + ";".join(city.names)]
+    for i, d in enumerate(city.days.astype("datetime64[D]")):
+        cells = ["" if np.isnan(v) else str(int(v)) for v in city.counts[:, i]]
+        lines.append(str(d).replace("-", "") + ";" + ";".join(cells))
+    path = tmp_path / "counts.csv"
+    path.write_text("\n".join(lines))
+    out = tmp_path / "results" / "vienna.json"
+    assert main(["vienna-study", "--counts", str(path), "--out", str(out)]) == 0
+    study = json.loads(out.read_text())
+    assert study["test_year"] == 2023 and study["stations"] == 3
+    assert "Usual for this station" in out.with_suffix(".md").read_text()

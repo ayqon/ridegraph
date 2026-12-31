@@ -1,0 +1,44 @@
+name: Vienna bike counter study
+
+# Real Vienna demand from the city's permanent bike counters. Run by hand: it
+# downloads the count file and the weather, and only needs to run when the
+# study code changes or the city publishes another year.
+on:
+  workflow_dispatch:
+    inputs:
+      test_year:
+        description: "Year held out for testing (empty: the last full year)"
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  study:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e ".[ml]"
+
+      - name: Download counts and weather
+        run: python scripts/fetch_vienna_counts.py --out data/vienna
+
+      - name: Run the study
+        env:
+          TEST_YEAR: ${{ github.event.inputs.test_year }}
+        run: |
+          python -m ridegraph vienna-study \
+            --counts data/vienna/counts.csv \
+            --weather data/vienna/weather.json \
+            ${TEST_YEAR:+--test-year "$TEST_YEAR"} \
+            --out results/vienna-study.json
+          cat results/vienna-study.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vienna-study
+          path: results/

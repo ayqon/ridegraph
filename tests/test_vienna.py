@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
+
 import numpy as np
 
-from ridegraph.vienna import austrian_holidays, easter, read_counts
+from ridegraph.vienna import austrian_holidays, conditions, easter, read_counts
 
 CITY_FILE = (
     "\ufeffDatum;Argentinierstraße;Opernring Innen;Opernring Außen;Opernring;Steinitzsteg\r\n"
@@ -48,3 +50,27 @@ def test_austrian_holidays_2025():
     for text in ("2025-04-21", "2025-05-29", "2025-06-09", "2025-06-19", "2025-10-26"):
         assert day(text) in holidays
     assert day("2025-04-18") not in holidays  # Good Friday is not a public holiday
+
+
+def test_conditions_line_up_with_the_days(tmp_path):
+    path = tmp_path / "weather.json"
+    weather = {
+        "time": ["2025-04-20", "2025-04-21"],
+        "temperature_2m_mean": [14.2, 11.0],
+        "precipitation_sum": [0.0, 7.5],
+        "wind_speed_10m_max": [20.1, None],
+        "sunshine_duration": [36000.0, 7200.0],
+    }
+    path.write_text(json.dumps({"daily": weather}))
+    days = np.array([day("2025-04-19"), day("2025-04-20"), day("2025-04-21")])
+    out = conditions(days, path)
+    assert np.isnan(out[0, :4]).all()  # no weather for that day
+    assert out[1, :4].tolist() == [14.2, 0.0, 20.1, 10.0]
+    assert out[2, 1] == 7.5 and np.isnan(out[2, 2]) and out[2, 3] == 2.0
+    assert out[:, 4].tolist() == [0.0, 0.0, 1.0]  # Easter Monday
+
+
+def test_conditions_without_weather_still_know_the_holidays():
+    out = conditions(np.array([day("2025-12-24"), day("2025-12-25")]), None)
+    assert np.isnan(out[:, :4]).all()
+    assert out[:, 4].tolist() == [0.0, 1.0]

@@ -13,6 +13,7 @@ https://www.wien.gv.at/gogv/l9ogdradverkehrszaehlungen
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -104,4 +105,34 @@ def austrian_holidays(years: range) -> set[int]:
         sunday = easter(year)
         for offset in EASTER_HOLIDAYS:
             out.add(int(sunday.astype(np.int64)) + offset)
+    return out
+
+
+# -- weather ------------------------------------------------------------------------
+
+WEATHER = ("temperature_2m_mean", "precipitation_sum", "wind_speed_10m_max", "sunshine_duration")
+CONDITIONS = ("temperature_c", "rain_mm", "wind_kmh", "sunshine_h", "public_holiday")
+
+
+def conditions(days: np.ndarray, weather_path: str | Path | None) -> np.ndarray:
+    """Weather and holidays for each day, one row per day (columns: ``CONDITIONS``).
+
+    The weather comes from an Open-Meteo daily archive response for central
+    Vienna: mean temperature, total rain, strongest wind and hours of sun.
+    It is what was observed that day; a live system would use the forecast
+    made the evening before, which is close but not the same.
+    """
+    out = np.full((len(days), len(CONDITIONS)), np.nan)
+    if weather_path is not None:
+        data = json.loads(Path(weather_path).read_text())["daily"]
+        at = {int(d): i for i, d in enumerate(days)}
+        stamps = np.array(data["time"], dtype="datetime64[D]").astype(np.int64).tolist()
+        for k, name in enumerate(WEATHER):
+            for stamp, value in zip(stamps, data[name], strict=True):
+                if stamp in at and value is not None:
+                    out[at[stamp], k] = value
+        out[:, 3] /= 3600  # Open-Meteo gives sunshine in seconds
+    years = np.asarray(days).astype("datetime64[D]").astype("datetime64[Y]").astype(int) + 1970
+    holidays = austrian_holidays(range(int(years.min()), int(years.max()) + 1))
+    out[:, 4] = np.isin(days, list(holidays)).astype(float)
     return out

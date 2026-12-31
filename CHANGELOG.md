@@ -6,6 +6,8 @@ uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.1.0] - 2027-01-01
+
 ### Added
 - Turn restrictions from OpenStreetMap ("no right turn", "only straight on"),
   obeyed by turn-aware routing in Python and in the browser.
@@ -85,5 +87,6 @@ First public release.
   3.13, documentation site (including a page on road rules and what the
   router does not model yet), automated build and deployment.
 
-[Unreleased]: https://github.com/ayqon/ridegraph/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/ayqon/ridegraph/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/ayqon/ridegraph/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/ayqon/ridegraph/releases/tag/v1.0.0

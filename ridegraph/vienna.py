@@ -67,3 +67,41 @@ def read_counts(path: str | Path) -> Counts:
     counts[counts == 0] = np.nan
     keep = [i for i, n in enumerate(names) if not (n in SUMS and set(SUMS[n]) <= set(names))]
     return Counts([names[i] for i in keep], days, counts[keep])
+
+
+# -- public holidays ----------------------------------------------------------------
+
+
+def easter(year: int) -> np.datetime64:
+    """Easter Sunday in the Gregorian calendar (the anonymous algorithm)."""
+    a, b, c = year % 19, year // 100, year % 100
+    d, e = b // 4, b % 4
+    f = (b + 8) // 25
+    g = (b - f + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i, k = c // 4, c % 4
+    m = (32 + 2 * e + 2 * i - h - k) % 7
+    n = (a + 11 * h + 22 * m) // 451
+    month = (h + m - 7 * n + 114) // 31
+    day = (h + m - 7 * n + 114) % 31 + 1
+    return np.datetime64(f"{year:04d}-{month:02d}-{day:02d}", "D")
+
+
+# Fixed public holidays in Austria (month, day): New Year, Epiphany, Labour
+# Day, Assumption, National Day, All Saints, Immaculate Conception, Christmas
+# and St Stephen's Day.
+FIXED_HOLIDAYS = ((1, 1), (1, 6), (5, 1), (8, 15), (10, 26), (11, 1), (12, 8), (12, 25), (12, 26))
+# Days after Easter Sunday: Easter Monday, Ascension, Whit Monday, Corpus Christi.
+EASTER_HOLIDAYS = (1, 39, 50, 60)
+
+
+def austrian_holidays(years: range) -> set[int]:
+    """Austria's public holidays in those years, as days since 1970-01-01."""
+    out = set()
+    for year in years:
+        for month, day in FIXED_HOLIDAYS:
+            out.add(int(np.datetime64(f"{year:04d}-{month:02d}-{day:02d}", "D").astype(np.int64)))
+        sunday = easter(year)
+        for offset in EASTER_HOLIDAYS:
+            out.add(int(sunday.astype(np.int64)) + offset)
+    return out

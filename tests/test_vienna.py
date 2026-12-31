@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from ridegraph.vienna import read_counts
+from ridegraph.vienna import austrian_holidays, easter, read_counts
 
 CITY_FILE = (
     "\ufeffDatum;Argentinierstraße;Opernring Innen;Opernring Außen;Opernring;Steinitzsteg\r\n"
@@ -34,3 +34,17 @@ def test_reading_the_city_file(tmp_path):
     assert np.isnan(first[2])  # 3 January is not in the file
     assert np.isnan(counts.counts[3, 0])  # a zero means the counter was down
     assert np.isnan(counts.counts[3, 3])  # and so does an empty cell
+
+
+def test_easter():
+    assert str(easter(2024)) == "2024-03-31"
+    assert str(easter(2025)) == "2025-04-20"
+    assert str(easter(2026)) == "2026-04-05"
+
+
+def test_austrian_holidays_2025():
+    holidays = austrian_holidays(range(2025, 2026))
+    assert len(holidays) == 13
+    for text in ("2025-04-21", "2025-05-29", "2025-06-09", "2025-06-19", "2025-10-26"):
+        assert day(text) in holidays
+    assert day("2025-04-18") not in holidays  # Good Friday is not a public holiday

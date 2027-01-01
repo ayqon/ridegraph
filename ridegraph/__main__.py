@@ -635,7 +635,10 @@ def cmd_vienna_study(args: argparse.Namespace) -> int:
     log(f"  {len(counts.names)} counting stations, {first} to {last}")
     test_year = args.test_year or int(str(last)[:4]) - (str(last)[5:] != "12-31")
     extra = vienna.conditions(counts.days, args.weather) if args.weather else None
-    study = vienna.forecast_study(counts, test_year=test_year, extra=extra)
+    forecast = None
+    if extra is not None and args.forecast_weather:
+        forecast = vienna.conditions(counts.days, args.forecast_weather)
+    study = vienna.forecast_study(counts, test_year=test_year, extra=extra, forecast=forecast)
     report = vienna.study_markdown(study)
     print(report)
     if args.out:
@@ -853,6 +856,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--counts", type=Path, required=True, help="Stadt Wien daily count CSV")
     p.add_argument("--test-year", type=int, help="year held out for testing (default: last full)")
     p.add_argument("--weather", type=Path, help="Open-Meteo daily archive response")
+    p.add_argument(
+        "--forecast-weather", type=Path, help="day-before weather forecasts, same daily format"
+    )
     p.add_argument("--out", type=Path, help="save the results as JSON (and a .md report)")
     p.set_defaults(func=cmd_vienna_study)
 

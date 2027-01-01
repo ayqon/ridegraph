@@ -94,7 +94,7 @@ class RouteContext:
         self.length_m = network.length_m.astype(np.float64)
         # Classify every manoeuvre, banned or not, so they can be looked up by
         # their position among a segment's ways out.
-        turns = TurnGraph(replace(network, banned_turns=None))
+        turns = TurnGraph(replace(network, banned_turns=None, restricted_paths=None))
         self.turn_kind = turns.turn_kind[: turns.num_manoeuvres]
         degree = np.diff(np.array(self.graph.first_out))
         self.m_start = np.concatenate([[0], np.cumsum(degree[network.dst])])

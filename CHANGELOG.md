@@ -12,6 +12,9 @@ uses [semantic versioning](https://semver.org/).
 - Vienna forecasts also see yesterday's weather.
 - `build` reports how many turn restrictions it read and why it skipped the
   others.
+- Restrictions through a stretch of road ("via ways"), such as U-turn bans
+  across a dual carriageway, are obeyed with turn costs on, in Python and in
+  the browser ([#1](https://github.com/ayqon/ridegraph/issues/1)).
 
 ## [1.1.0] - 2027-01-01
 

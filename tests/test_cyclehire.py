@@ -161,6 +161,7 @@ def test_trip_time_study_on_a_small_city():
     assert isinstance(metrics, dict)
     learned = metrics["Gradient-boosted trees"]["mape_pct"]
     assert learned < metrics["Straight line at typical speed"]["mape_pct"]
+    assert "Trees + history of the station pair" in metrics
     assert result["stations_on_map"] == 12
 
 
@@ -265,3 +266,28 @@ def test_weather_helps_when_rain_keeps_people_off_bikes():
     results = demand_study(grid, test_hours=168, extra=extra)
     with_weather = results["Gradient-boosted trees + weather and holidays"]["poisson_deviance"]
     assert with_weather < results["Gradient-boosted trees (Poisson)"]["poisson_deviance"]
+
+
+def test_pair_medians():
+    from ridegraph.cyclehire import pair_medians
+
+    pairs = np.array([7, 7, 7, 3, 3])
+    values = np.array([5.0, 1.0, 3.0, 2.0, 4.0])
+    med, n = pair_medians(pairs, values, np.array([3, 7, 9]))
+    assert med[:2].tolist() == [3.0, 3.0] and np.isnan(med[2])
+    assert n.tolist() == [2, 3, 0]
+
+
+def test_pair_history_never_sees_the_ride_itself():
+    from ridegraph.cyclehire import pair_history_features
+
+    rng = np.random.default_rng(0)
+    pairs = np.repeat(np.arange(20), 30)
+    log_d = rng.normal(6, 0.3, len(pairs))
+    log_d[5] = 50.0  # one absurd ride in pair 0
+    train = np.ones(len(pairs), dtype=bool)
+    train[-30:] = False  # pair 19 only in the test set
+    out = pair_history_features(pairs, log_d, train)
+    assert out[5, 1] < 30  # its own fold is left out of the count
+    assert np.all(np.isnan(out[-30:, 0])) and np.all(out[-30:, 1] == 0)
+    assert np.all(np.abs(out[:30, 0] - 6) < 0.5)  # the median shrugs off the outlier

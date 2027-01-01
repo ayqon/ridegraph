@@ -447,6 +447,47 @@ TRIP_FEATURES = (
 )
 
 
+def pair_medians(
+    pairs: np.ndarray, values: np.ndarray, query: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """Median of ``values`` and how many there were, per pair id, looked up for ``query``.
+
+    Pairs in ``query`` with no values get NaN and a count of 0.
+    """
+    order = np.lexsort((values, pairs))
+    p, v = pairs[order], values[order]
+    ids, starts, counts = np.unique(p, return_index=True, return_counts=True)
+    lo = starts + (counts - 1) // 2
+    hi = starts + counts // 2
+    medians = (v[lo] + v[hi]) / 2
+    at = np.searchsorted(ids, query)
+    at = np.minimum(at, len(ids) - 1)
+    found = ids[at] == query
+    return np.where(found, medians[at], np.nan), np.where(found, counts[at], 0)
+
+
+def pair_history_features(
+    pairs: np.ndarray, log_duration: np.ndarray, train: np.ndarray, *, folds: int = 5, seed: int = 0
+) -> np.ndarray:
+    """Median log duration and ride count for each ride's station pair, without leaks.
+
+    A training ride sees only the rides in the other folds, so it never sees
+    its own duration; a test ride sees every training ride.
+    """
+    out = np.full((len(pairs), 2), np.nan)
+    tr = np.flatnonzero(train)
+    fold = np.random.default_rng(seed).integers(0, folds, len(tr))
+    for k in range(folds):
+        own, rest = tr[fold == k], tr[fold != k]
+        med, n = pair_medians(pairs[rest], log_duration[rest], pairs[own])
+        out[own, 0], out[own, 1] = med, n
+    te = np.flatnonzero(~train)
+    med, n = pair_medians(pairs[tr], log_duration[tr], pairs[te])
+    out[te, 0], out[te, 1] = med, n
+    out[out[:, 1] < 3, 0] = np.nan  # too few rides to say much
+    return out
+
+
 def trip_time_study(
     rides: Rides,
     stations: Stations,
@@ -531,24 +572,30 @@ def trip_time_study(
         ]
     )  # fmt: skip
 
-    model = HistGradientBoostingRegressor(
-        max_iter=400,
-        learning_rate=0.06,
-        max_leaf_nodes=31,
-        min_samples_leaf=40,
-        l2_regularization=1.0,
-        early_stopping=True,
-        validation_fraction=0.1,
-        random_state=seed,
-    )
-    model.fit(X[train], np.log(y[train]))
-    learned = np.exp(model.predict(X[test]))
+    def fitted(features: np.ndarray) -> HistGradientBoostingRegressor:
+        model = HistGradientBoostingRegressor(
+            max_iter=400,
+            learning_rate=0.06,
+            max_leaf_nodes=31,
+            min_samples_leaf=40,
+            l2_regularization=1.0,
+            early_stopping=True,
+            validation_fraction=0.1,
+            random_state=seed,
+        )
+        return model.fit(features[train], np.log(y[train]))
+
+    learned = np.exp(fitted(X).predict(X[test]))
+    pair_id = a.astype(np.int64) * len(stations.number) + b
+    X_pair = np.column_stack([X, pair_history_features(pair_id, np.log(y), train, seed=seed)])
+    with_history = np.exp(fitted(X_pair).predict(X_pair[test]))
     observed = y[test]
     metrics = {
         "Straight line at typical speed": error_metrics(crow[test] / speed_crow, observed),
         "Street distance at typical speed": error_metrics(street_guess, observed),
         "Median of earlier rides, same two stations": error_metrics(pair_median, observed),
         "Gradient-boosted trees": error_metrics(learned, observed),
+        "Trees + history of the station pair": error_metrics(with_history, observed),
     }
     return {
         "metrics": metrics,

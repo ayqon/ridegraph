@@ -39,6 +39,8 @@ jobs:
             ${TEST_YEAR:+--test-year "$TEST_YEAR"} \
             --out results/vienna-study.json
           cat results/vienna-study.md >> "$GITHUB_STEP_SUMMARY"
+          # One line of day-by-day totals, for the charts on ridegraph.dev.
+          python -c 'import json; d = json.load(open("results/vienna-study.json")); print("CHART_JSON", json.dumps(d["city_by_day"], separators=(",", ":")))'
       - uses: actions/upload-artifact@v4
         with:
           name: vienna-study

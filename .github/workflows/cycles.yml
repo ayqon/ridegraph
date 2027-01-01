@@ -52,6 +52,8 @@ jobs:
             --holidays data/cycles/bank-holidays.json \
             --out results/cycle-study.json
           cat results/cycle-study.md >> "$GITHUB_STEP_SUMMARY"
+          # One line of hour-by-hour totals, for the charts on ridegraph.dev.
+          python -c 'import json; d = json.load(open("results/cycle-study.json")); print("CHART_JSON", json.dumps(d["city_by_hour"], separators=(",", ":")))'
       - uses: actions/upload-artifact@v4
         with:
           name: cycle-study

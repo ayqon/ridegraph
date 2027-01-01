@@ -50,6 +50,12 @@ class RoadNetwork:
     driver comes from, the junction, and the node they may not continue to,
     all as indices into the node arrays. "Only straight on" signs are stored
     as a ban on every other way out. Only the turn-aware graph can obey them.
+
+    ``restricted_paths`` holds restrictions that run through a stretch of road
+    rather than one junction, as node paths: the node a driver comes from,
+    every node along the stretch, and the node they go on to. "No" paths may
+    not be driven in full; after the first segment of an "only" path, nothing
+    else is allowed until its end. Stored flat, see ``encode_paths``.
     """
 
     node_ids: np.ndarray  # int64, OSM node ids
@@ -62,6 +68,7 @@ class RoadNetwork:
     maxspeed_kph: np.ndarray  # float32
     traffic_signals: np.ndarray | None = None  # bool per node
     banned_turns: np.ndarray | None = None  # int32 (k, 3): from, via, to node
+    restricted_paths: np.ndarray | None = None  # int32, flat (see encode_paths)
 
     def __post_init__(self) -> None:
         n, m = len(self.node_ids), len(self.src)
@@ -77,6 +84,11 @@ class RoadNetwork:
             self.banned_turns.min() < 0 or self.banned_turns.max() >= n
         ):
             raise ValueError("banned turn refers to a node out of range")
+        if self.restricted_paths is None:
+            object.__setattr__(self, "restricted_paths", np.zeros(0, dtype=np.int32))
+        for _, nodes in decode_paths(self.restricted_paths):
+            if len(nodes) < 3 or min(nodes) < 0 or max(nodes) >= n:
+                raise ValueError("restricted path is too short or leaves the network")
         if not (len(self.lat) == len(self.lon) == n):
             raise ValueError("node arrays must have equal length")
         for name in ("dst", "length_m", "road_class", "maxspeed_kph"):
@@ -96,8 +108,8 @@ class RoadNetwork:
         return len(self.src)
 
     def save(self, path: str | Path) -> None:
-        signals, bans = self.traffic_signals, self.banned_turns
-        assert signals is not None and bans is not None  # always set by __post_init__
+        signals, bans, paths = self.traffic_signals, self.banned_turns, self.restricted_paths
+        assert signals is not None and bans is not None and paths is not None
         np.savez_compressed(
             path,
             node_ids=self.node_ids,
@@ -110,6 +122,7 @@ class RoadNetwork:
             maxspeed_kph=self.maxspeed_kph,
             traffic_signals=signals,
             banned_turns=bans,
+            restricted_paths=paths,
         )
 
     @classmethod
@@ -136,7 +149,32 @@ def csr_sorted(network: RoadNetwork) -> RoadNetwork:
         maxspeed_kph=network.maxspeed_kph[order],
         traffic_signals=network.traffic_signals,
         banned_turns=network.banned_turns,
+        restricted_paths=network.restricted_paths,
     )
+
+
+def encode_paths(paths: list[tuple[bool, list[int]]]) -> np.ndarray:
+    """Flatten (only, nodes) paths to ``[only, count, node, node, ...]`` repeated."""
+    flat: list[int] = []
+    for only, nodes in paths:
+        flat += [int(only), len(nodes), *nodes]
+    return np.array(flat, dtype=np.int32)
+
+
+def decode_paths(flat: np.ndarray | None) -> list[tuple[bool, list[int]]]:
+    """The (only, nodes) paths stored by ``encode_paths``."""
+    out: list[tuple[bool, list[int]]] = []
+    if flat is None:
+        return out
+    values = flat.tolist()
+    i = 0
+    while i < len(values):
+        if i + 1 >= len(values) or i + 2 + values[i + 1] > len(values):
+            raise ValueError("restricted_paths is cut short")
+        count = values[i + 1]
+        out.append((bool(values[i]), values[i + 2 : i + 2 + count]))
+        i += 2 + count
+    return out
 
 
 EdgeCost = Callable[[RoadNetwork], np.ndarray]

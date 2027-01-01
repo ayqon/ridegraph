@@ -205,3 +205,17 @@ def test_restriction_summary_says_what_was_skipped():
         "not for cars": 1,
         "incomplete": 1,
     }
+
+
+def test_restricted_paths_round_trip(tmp_path):
+    from ridegraph.graph import decode_paths, encode_paths
+
+    paths = [(False, [0, 1, 2]), (True, [2, 1, 0])]
+    assert decode_paths(encode_paths(paths)) == paths
+    network = RoadNetwork(**{**line().__dict__, "restricted_paths": encode_paths(paths)})
+    network.save(tmp_path / "net.npz")
+    assert decode_paths(RoadNetwork.load(tmp_path / "net.npz").restricted_paths) == paths
+    with pytest.raises(ValueError):
+        RoadNetwork(**{**line().__dict__, "restricted_paths": encode_paths([(False, [0, 9, 1])])})
+    with pytest.raises(ValueError):
+        RoadNetwork(**{**line().__dict__, "restricted_paths": np.array([0, 5, 1], dtype=np.int32)})

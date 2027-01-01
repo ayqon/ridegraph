@@ -609,7 +609,10 @@ def cmd_cycle_study(args: argparse.Namespace) -> int:
     extra = None
     if args.weather or args.holidays:
         extra = cyclehire.conditions(grid, args.weather, args.holidays)
-    demand = cyclehire.demand_study(grid, test_hours=hours_tested, extra=extra)
+    by_hour: dict[str, list] = {}
+    demand = cyclehire.demand_study(
+        grid, test_hours=hours_tested, extra=extra, city_by_hour=by_hour
+    )
     log("  predicting ride times")
     trips = cyclehire.trip_time_study(
         cyclehire.clean(rides, stations),
@@ -621,7 +624,9 @@ def cmd_cycle_study(args: argparse.Namespace) -> int:
     print(report)
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)
-        args.out.write_text(json.dumps({"demand": demand, "trips": trips}, indent=2))
+        args.out.write_text(
+            json.dumps({"demand": demand, "trips": trips, "city_by_hour": by_hour}, indent=2)
+        )
         args.out.with_suffix(".md").write_text(report + "\n")
     return 0
 

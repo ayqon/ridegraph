@@ -291,13 +291,16 @@ def demand_study(
     test_hours: int = 14 * 24,
     seed: int = 0,
     extra: np.ndarray | None = None,
+    city_by_hour: dict[str, list] | None = None,
 ) -> dict[str, dict[str, float]]:
     """Forecast next-hour hires per square; train on the earlier weeks, test on the last.
 
     Compared with three forecasts that need no model: the usual count for
     that square and hour of the week, the same hour a week earlier, and the
     last hour repeated. With ``extra`` (see ``conditions``), a second model
-    also sees the weather and bank holidays.
+    also sees the weather and bank holidays. If ``city_by_hour`` is given,
+    it is filled with city-wide hires per test hour, counted and forecast,
+    for charts.
     """
     from sklearn.ensemble import HistGradientBoostingRegressor
 
@@ -336,7 +339,13 @@ def demand_study(
             X_test_w
         )
     n_cells = grid.counts.shape[0]
-    city_actual = y_test.reshape(len(test), n_cells).sum(axis=1)
+    city_actual = y_test.reshape(len(test), n_cells).sum(axis=1)  # rows run hour by hour
+    if city_by_hour is not None:
+        first = np.datetime64(int(grid.first_hour), "h")
+        city_by_hour["hours"] = [str(first + int(h)) for h in test]
+        city_by_hour["Counted"] = city_actual.round().tolist()
+        for name, mu in forecasts.items():
+            city_by_hour[name] = mu.reshape(len(test), n_cells).sum(axis=1).round(1).tolist()
     results = {}
     for name, mu in forecasts.items():
         city = mu.reshape(len(test), n_cells).sum(axis=1)

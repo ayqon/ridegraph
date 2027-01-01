@@ -114,7 +114,11 @@ def test_demand_study_beats_repeating_the_last_hour():
     from ridegraph.cyclehire import demand_grid, demand_study
 
     rides, stations = weekly_rides(5)
-    results = demand_study(demand_grid(rides, stations), test_hours=168)
+    grid = demand_grid(rides, stations)
+    by_hour: dict[str, list] = {}
+    results = demand_study(grid, test_hours=168, city_by_hour=by_hour)
+    assert len(by_hour["hours"]) == len(by_hour["Counted"]) == 168
+    assert by_hour["Counted"] == grid.counts[:, -168:].sum(axis=0).tolist()
     model = results["Gradient-boosted trees (Poisson)"]["poisson_deviance"]
     assert model < results["Last hour repeated"]["poisson_deviance"]
     assert set(results) >= {"Usual for this square and hour of the week", "Same hour last week"}

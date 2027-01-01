@@ -20,7 +20,7 @@ from typing import Any
 
 import numpy as np
 
-from .graph import RoadNetwork, haversine_m
+from .graph import RoadNetwork, decode_paths, encode_paths, haversine_m
 from .speeds import CLASS_INDEX, parse_maxspeed
 
 _NO_ACCESS = {"no", "private"}
@@ -121,6 +121,7 @@ def network_from_overpass(
         int(w["id"]): [int(r) for r in w.get("nodes", []) if int(r) in coords] for w in ways
     }
     banned = banned_turns(restrictions, way_nodes, index, src, dst)
+    paths = via_way_paths(restrictions, way_nodes, index)
     ids = np.fromiter(index.keys(), dtype=np.int64, count=len(index))
     keys = list(index)
     lat = np.array([coords[i][0] for i in keys], dtype=np.float64)
@@ -138,6 +139,7 @@ def network_from_overpass(
             (i in signals for i in ids.tolist()), dtype=bool, count=len(ids)
         ),
         banned_turns=banned,
+        restricted_paths=encode_paths(paths),
     )
     return keep_largest_scc(network) if largest_component else network
 
@@ -159,9 +161,8 @@ def restriction_kind(tags: Mapping[str, str]) -> str | None:
 def restriction_summary(relations: Iterable[Mapping[str, Any]]) -> dict[str, int]:
     """How many restriction relations can be read, and why the others cannot.
 
-    Keys: ``at a junction`` (read), ``through a stretch of road`` (via ways,
-    not read yet), ``not for cars`` and ``incomplete`` (missing or extra
-    members).
+    Keys: ``at a junction`` and ``through a stretch of road`` (both read),
+    ``not for cars`` and ``incomplete`` (missing or extra members).
     """
     out = {"at a junction": 0, "through a stretch of road": 0, "not for cars": 0, "incomplete": 0}
     for rel in relations:
@@ -193,9 +194,8 @@ def banned_turns(
 ) -> np.ndarray:
     """Banned (from, via, to) node-index triples from OSM restriction relations.
 
-    Only restrictions whose ``via`` is a single junction are read; those that
-    run through a stretch of road ("via ways") are skipped for now:
-    about one in nine in London and Nicosia, one in six in New York. The
+    Only restrictions whose ``via`` is a single junction are read here; those
+    that run through a stretch of road are read by ``via_way_paths``. The
     ``from`` and ``to`` ways are reduced to the node next to the junction on
     each, which is how the turn-aware graph identifies a manoeuvre.
     """
@@ -243,6 +243,74 @@ def banned_turns(
     if not rows:
         return np.zeros((0, 3), dtype=np.int32)
     return np.array(sorted(rows), dtype=np.int32)
+
+
+def via_way_paths(
+    relations: Iterable[Mapping[str, Any]],
+    way_nodes: Mapping[int, list[int]],
+    index: Mapping[int, int],
+) -> list[tuple[bool, list[int]]]:
+    """Restrictions through a stretch of road, as (only, node path) pairs.
+
+    The via ways are chained end to end from the ``from`` way to the ``to``
+    way, in the order the relation lists them. The path starts at the node on
+    the ``from`` way next to the stretch and ends at the node on the ``to``
+    way just past it, as node indices. Relations whose ways do not join up
+    are skipped.
+    """
+
+    def beside(way: int, node: int) -> list[int]:
+        nodes = way_nodes.get(way, [])
+        return [
+            nodes[j]
+            for i, x in enumerate(nodes)
+            if x == node
+            for j in (i - 1, i + 1)
+            if 0 <= j < len(nodes) and nodes[j] != node
+        ]
+
+    def chain(start: int, vias: list[int]) -> list[int] | None:
+        nodes, at = [start], start
+        for way in vias:
+            along = way_nodes.get(way, [])
+            if len(along) < 2:
+                return None
+            if along[0] == at:
+                nodes += along[1:]
+            elif along[-1] == at:
+                nodes += along[-2::-1]
+            else:
+                return None
+            at = nodes[-1]
+        return nodes
+
+    out: list[tuple[bool, list[int]]] = []
+    for rel in relations:
+        kind = restriction_kind(rel.get("tags", {}))
+        members = rel.get("members", [])
+        vias = [m for m in members if m.get("role") == "via"]
+        froms = [int(m["ref"]) for m in members if m.get("role") == "from" and m["type"] == "way"]
+        tos = [int(m["ref"]) for m in members if m.get("role") == "to" and m["type"] == "way"]
+        if kind is None or len(froms) != 1 or len(tos) != 1 or not vias:
+            continue
+        if any(m.get("type") != "way" for m in vias):
+            continue
+        via_ways = [int(m["ref"]) for m in vias]
+        first = way_nodes.get(via_ways[0], [])
+        starts = [
+            x for x in dict.fromkeys(first[:1] + first[-1:]) if x in way_nodes.get(froms[0], [])
+        ]
+        for start in starts:
+            stretch = chain(start, via_ways)
+            if stretch is None or stretch[-1] not in way_nodes.get(tos[0], []):
+                continue
+            for a in beside(froms[0], start):
+                for b in beside(tos[0], stretch[-1]):
+                    path = [a, *stretch, b]
+                    if all(x in index for x in path) and a != stretch[1]:
+                        out.append((kind.startswith("only_"), [index[x] for x in path]))
+            break
+    return out
 
 
 def strongly_connected_components(num_nodes: int, src: np.ndarray, dst: np.ndarray) -> np.ndarray:
@@ -317,6 +385,13 @@ def keep_largest_scc(network: RoadNetwork) -> RoadNetwork:
         maxspeed_kph=network.maxspeed_kph[edge_keep],
         traffic_signals=None if network.traffic_signals is None else network.traffic_signals[keep],
         banned_turns=_remap_bans(network.banned_turns, keep, remap),
+        restricted_paths=encode_paths(
+            [
+                (only, remap[nodes].tolist())
+                for only, nodes in decode_paths(network.restricted_paths)
+                if keep[nodes].all()
+            ]
+        ),
     )
 
 

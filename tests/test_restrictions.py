@@ -219,3 +219,46 @@ def test_restricted_paths_round_trip(tmp_path):
         RoadNetwork(**{**line().__dict__, "restricted_paths": encode_paths([(False, [0, 9, 1])])})
     with pytest.raises(ValueError):
         RoadNetwork(**{**line().__dict__, "restricted_paths": np.array([0, 5, 1], dtype=np.int32)})
+
+
+# A road 20 - 21 - 22 - 23 with side streets at 21 (to 24) and 22 (to 25).
+# Way 31 is the stretch in the middle, stored backwards on purpose.
+ROAD_WAYS = {30: [20, 21], 31: [22, 21], 32: [22, 23], 33: [21, 24], 34: [22, 25]}
+
+
+def via_way_relation(kind: str, from_way: int, vias: list[int], to_way: int) -> dict:
+    members = [{"type": "way", "ref": from_way, "role": "from"}]
+    members += [{"type": "way", "ref": w, "role": "via"} for w in vias]
+    members += [{"type": "way", "ref": to_way, "role": "to"}]
+    return {"type": "relation", "id": 98, "tags": {"type": "restriction", "restriction": kind},
+            "members": members}  # fmt: skip
+
+
+def test_via_way_paths_follow_the_stretch():
+    from ridegraph.osm import via_way_paths
+
+    index = {x: x - 20 for x in range(20, 26)}
+    rels = [
+        via_way_relation("no_straight_on", 30, [31], 32),
+        via_way_relation("only_right_turn", 32, [31], 33),
+        via_way_relation("no_u_turn", 30, [34], 32),  # does not join up
+        via_way_relation("no_straight_on", 30, [31, 99], 32),  # unknown way
+    ]
+    assert via_way_paths(rels, ROAD_WAYS, index) == [(False, [0, 1, 2, 3]), (True, [3, 2, 1, 4])]
+
+
+def test_via_way_paths_reach_the_network():
+    from ridegraph.graph import decode_paths
+    from ridegraph.osm import network_from_overpass
+
+    coords = {20: (51.5, -0.103), 21: (51.5, -0.102), 22: (51.5, -0.101), 23: (51.5, -0.1),
+              24: (51.501, -0.102), 25: (51.501, -0.101)}  # fmt: skip
+    elements: list[dict] = [
+        {"type": "node", "id": i, "lat": a, "lon": b} for i, (a, b) in coords.items()
+    ]
+    elements += [{"type": "way", "id": w, "nodes": n, "tags": {"highway": "residential"}}
+                 for w, n in ROAD_WAYS.items()]  # fmt: skip
+    elements.append(via_way_relation("no_straight_on", 30, [31], 32))
+    network = network_from_overpass({"elements": elements})
+    ((only, nodes),) = decode_paths(network.restricted_paths)
+    assert not only and [int(network.node_ids[i]) for i in nodes] == [20, 21, 22, 23]

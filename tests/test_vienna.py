@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 
 import numpy as np
+import pytest
 
 from ridegraph.vienna import (
     Counts,
@@ -163,3 +164,16 @@ def test_scoring_with_the_day_before_forecast():
     observed = f["Gradient-boosted trees + weather and holidays"]["city_day_pct"]
     real = f["Same model, given the day-before weather forecast"]["city_day_pct"]
     assert observed < real < f["Gradient-boosted trees"]["city_day_pct"]
+
+
+def test_forecast_next_day():
+    from ridegraph.vienna import forecast_next_day
+
+    city, extra = rainy_city()
+    city.counts[2, -40:] = np.nan  # station "c" stopped counting
+    ahead = np.vstack([extra, extra[-1:]])
+    date, guess = forecast_next_day(city, ahead)
+    assert date == "2024-01-01" and set(guess) == {"a", "b"}
+    assert 0.3 < guess["a"] / np.nanmean(city.counts[0, -28:]) < 3
+    with pytest.raises(ValueError):
+        forecast_next_day(city, extra)  # no row for the day ahead

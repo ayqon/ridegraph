@@ -182,11 +182,14 @@ def forecast_rows(
     usual: np.ndarray,
     extra: np.ndarray | None = None,
     today: np.ndarray | None = None,
+    *,
+    with_counts_only: bool = True,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Features and targets for every station on the given day indices.
 
     Returns (X, y, day index per row), keeping only rows with a count to
-    predict. Days must be at least 28 into the record. ``today``, if given,
+    predict (all rows if not ``with_counts_only``). Days must be at least 28
+    into the record. ``today``, if given,
     replaces ``extra`` for the day being forecast (the weather forecast made
     the day before), while yesterday's weather still comes from ``extra``.
     """
@@ -214,7 +217,7 @@ def forecast_rows(
         now = extra if today is None else today
         X = np.column_stack([X, now[cols], extra[cols - 1, :4]])
     y = c[stations, cols]
-    keep = ~np.isnan(y)
+    keep = ~np.isnan(y) if with_counts_only else np.ones(len(y), dtype=bool)
     return X[keep], y[keep], cols[keep]
 
 
@@ -236,6 +239,23 @@ def _errors(y: np.ndarray, mu: np.ndarray, cols: np.ndarray, wet: np.ndarray | N
     return out
 
 
+def _fit(X: np.ndarray, y: np.ndarray, seed: int):
+    from sklearn.ensemble import HistGradientBoostingRegressor
+
+    model = HistGradientBoostingRegressor(
+        loss="poisson",
+        max_iter=400,
+        learning_rate=0.05,
+        max_leaf_nodes=31,
+        min_samples_leaf=40,
+        categorical_features=[0],
+        early_stopping=True,
+        validation_fraction=0.1,
+        random_state=seed,
+    )
+    return model.fit(X, y)
+
+
 def forecast_study(
     counts: Counts,
     *,
@@ -255,8 +275,6 @@ def forecast_study(
     ahead), that model is also scored as it would run for real: trained on
     the observed weather, but given only the forecast for the day ahead.
     """
-    from sklearn.ensemble import HistGradientBoostingRegressor
-
     years = counts.days.astype("datetime64[D]").astype("datetime64[Y]").astype(int) + 1970
     index = np.arange(len(counts.days))
     train = index[(index >= 28) & (years < test_year)]
@@ -265,19 +283,8 @@ def forecast_study(
         raise ValueError("need at least a year of training data and some days in the test year")
     usual = usual_counts(counts, train)
 
-    def fitted(X: np.ndarray, y: np.ndarray) -> HistGradientBoostingRegressor:
-        model = HistGradientBoostingRegressor(
-            loss="poisson",
-            max_iter=400,
-            learning_rate=0.05,
-            max_leaf_nodes=31,
-            min_samples_leaf=40,
-            categorical_features=[0],
-            early_stopping=True,
-            validation_fraction=0.1,
-            random_state=seed,
-        )
-        return model.fit(X, y)
+    def fitted(X: np.ndarray, y: np.ndarray):
+        return _fit(X, y, seed)
 
     X_train, y_train, _ = forecast_rows(counts, train, usual)
     X_test, y_test, cols = forecast_rows(counts, test, usual)
@@ -314,6 +321,38 @@ def forecast_study(
         "wet_days_tested": int(wet[np.unique(cols[fair])].sum()) if wet is not None else 0,
         "forecasts": results,
     }
+
+
+def forecast_next_day(
+    counts: Counts, extra: np.ndarray | None = None, *, seed: int = 0
+) -> tuple[str, dict[str, float]]:
+    """Each station's count for the day after the last one in ``counts``.
+
+    Trains on the whole record and returns the date and a forecast per
+    station that counted at least once in the last 28 days. ``extra``, if
+    given, has the columns of ``conditions`` with one row per day of
+    ``counts`` plus one more for the day ahead, whose weather should come
+    from a forecast. Works for any daily counts, not only Vienna's.
+    """
+    n = len(counts.days)
+    if n < 28 + 365:
+        raise ValueError("need at least a year and four weeks of daily counts")
+    if extra is not None and len(extra) != n + 1:
+        raise ValueError("extra needs one row per day of counts, plus the day ahead")
+    ahead = Counts(
+        counts.names,
+        np.append(counts.days, counts.days[-1] + 1),
+        np.hstack([counts.counts, np.full((len(counts.names), 1), np.nan)]),
+    )
+    train = np.arange(28, n)
+    usual = usual_counts(ahead, train)
+    X, y, _ = forecast_rows(ahead, train, usual, extra)
+    model = _fit(X, y, seed)
+    X_next, _, _ = forecast_rows(ahead, np.array([n]), usual, extra, with_counts_only=False)
+    active = ~np.isnan(X_next[:, 6])  # counted in the last four weeks
+    guess = model.predict(X_next)
+    date = str(ahead.days[-1].astype("datetime64[D]"))
+    return date, {counts.names[i]: float(guess[i]) for i in range(len(counts.names)) if active[i]}
 
 
 def study_markdown(study: dict) -> str:

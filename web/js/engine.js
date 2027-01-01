@@ -195,6 +195,41 @@ function addReverse(g) {
   return g;
 }
 
+/**
+ * Copies of road segments that obey restrictions through a stretch of road,
+ * planned exactly as plan_copies in ridegraph/turns.py. ``flat`` holds
+ * chains of segment ids as [only, count, seg, seg, ...] repeated.
+ */
+export function planCopies(flat) {
+  const plan = { seg: [], children: [], banned: [], only: [], rootChildren: new Map(), rootOnly: new Map() };
+  for (let i = 0; flat && i < flat.length; ) {
+    const only = flat[i] === 1;
+    const segs = Array.from(flat.subarray(i + 2, i + 2 + flat[i + 1]));
+    i += 2 + flat[i + 1];
+    if (only) {
+      if (!plan.rootOnly.has(segs[0])) plan.rootOnly.set(segs[0], new Set());
+      plan.rootOnly.get(segs[0]).add(segs[1]);
+    }
+    if (!plan.rootChildren.has(segs[0])) plan.rootChildren.set(segs[0], new Map());
+    let table = plan.rootChildren.get(segs[0]);
+    let copy = -1;
+    for (let k = 1; k < segs.length - 1; k++) {
+      if (!table.has(segs[k])) {
+        table.set(segs[k], plan.seg.length);
+        plan.seg.push(segs[k]);
+        plan.children.push(new Map());
+        plan.banned.push(new Set());
+        plan.only.push(null);
+      }
+      copy = table.get(segs[k]);
+      table = plan.children[copy];
+      if (only) (plan.only[copy] ??= new Set()).add(segs[k + 1]);
+    }
+    if (!only) plan.banned[copy].add(segs[segs.length - 1]);
+  }
+  return plan;
+}
+
 export class Engine {
   constructor(manifest, graphBuffer) {
     this.manifest = manifest;
@@ -296,7 +331,10 @@ export class Engine {
 
   buildTurnGraph() {
     const { n, m, first_out: first, head, edgeSrc } = this;
-    const N = m + 2 * n;
+    const plan = planCopies(this.via_chains);
+    const base = m + 2 * n; // copies are numbered after end(x), as in Python
+    const C = plan.seg.length;
+    const N = base + C;
     const degree = (x) => first[x + 1] - first[x];
     // Manoeuvres out of segment i are numbered from mStart[i], in CSR order of head[i].
     const mStart = new Int32Array(m + 1);
@@ -306,6 +344,7 @@ export class Engine {
     const outFirst = new Int32Array(N + 1);
     for (let i = 0; i < m; i++) outFirst[i + 1] = degree(head[i]) + 1;
     for (let x = 0; x < n; x++) outFirst[m + x + 1] = degree(x) + 1;
+    for (let c = 0; c < C; c++) outFirst[base + c + 1] = degree(head[plan.seg[c]]) + 1;
     for (let v = 0; v < N; v++) outFirst[v + 1] += outFirst[v];
     const E = outFirst[N];
     const to = new Int32Array(E);
@@ -313,23 +352,29 @@ export class Engine {
     const penalty = new Float64Array(E);
     const kind = new Uint8Array(E);
     const { seconds, signals_s: signalWait } = this.manifest.turns;
+    const none = new Map();
 
+    // One manoeuvre out of segment a (or a copy of it): onto segment j, which
+    // may itself be a copy. Forbidden turns stay in the graph so edge numbers
+    // match, but can never be taken.
     let e = 0;
+    const manoeuvre = (a, k, next, forbidden) => {
+      const via = head[a];
+      const j = first[via] + k;
+      const turn = this.turn_kind[mStart[a] + k];
+      const copy = next.get(j) ?? plan.rootChildren.get(a)?.get(j);
+      const allowed = plan.rootOnly.get(a);
+      const banned =
+        (this.turn_banned && this.turn_banned[mStart[a] + k]) || forbidden(j) || (allowed && !allowed.has(j));
+      to[e] = copy === undefined ? j : base + copy;
+      target[e] = j;
+      kind[e] = turn;
+      penalty[e] = banned ? Infinity : seconds[turn] + (this.signals[via] ? signalWait : 0);
+      e++;
+    };
     for (let i = 0; i < m; i++) {
-      const via = head[i];
-      for (let k = 0; k < degree(via); k++) {
-        const j = first[via] + k;
-        const turn = this.turn_kind[mStart[i] + k];
-        to[e] = j;
-        target[e] = j;
-        kind[e] = turn;
-        // A turn the law forbids stays in the graph so edge numbers match
-        // Python's, but can never be taken.
-        const banned = this.turn_banned && this.turn_banned[mStart[i] + k];
-        penalty[e] = banned ? Infinity : seconds[turn] + (this.signals[via] ? signalWait : 0);
-        e++;
-      }
-      to[e] = m + n + via; // arrive: segment -> end(head)
+      for (let k = 0; k < degree(head[i]); k++) manoeuvre(i, k, none, () => false);
+      to[e] = m + n + head[i]; // arrive: segment -> end(head)
       target[e++] = -1;
     }
     for (let x = 0; x < n; x++) {
@@ -338,6 +383,14 @@ export class Engine {
         target[e++] = j;
       }
       to[e] = m + n + x; // trip to the same place
+      target[e++] = -1;
+    }
+    for (let c = 0; c < C; c++) {
+      const a = plan.seg[c];
+      const only = plan.only[c];
+      const forbidden = (j) => plan.banned[c].has(j) || (only !== null && !only.has(j));
+      for (let k = 0; k < degree(head[a]); k++) manoeuvre(a, k, plan.children[c], forbidden);
+      to[e] = m + n + head[a];
       target[e++] = -1;
     }
 
@@ -351,9 +404,14 @@ export class Engine {
     lon.set(this.lon, m);
     lat.set(this.lat, m + n);
     lon.set(this.lon, m + n);
+    for (let c = 0; c < C; c++) {
+      lat[base + c] = this.lat[head[plan.seg[c]]];
+      lon[base + c] = this.lon[head[plan.seg[c]]];
+    }
     const edgeLength = new Float64Array(E);
     for (let k = 0; k < E; k++) edgeLength[k] = target[k] >= 0 ? this.length_m[target[k]] : 0;
 
+    this.copySeg = Int32Array.from(plan.seg);
     this.turnGraph = addReverse({
       kind: "turns",
       n: N,
@@ -391,11 +449,18 @@ export class Engine {
     return this.turns ? [this.m + a, this.m + this.n + b] : [a, b];
   }
 
+  /** Road segment a turn-graph node stands for, or -1 for start(x) and end(x). */
+  segment(v) {
+    if (v < this.m) return v;
+    const copy = v - this.m - 2 * this.n;
+    return copy >= 0 ? this.copySeg[copy] : -1;
+  }
+
   /** Junction a graph node stands for. */
   junction(v) {
     if (!this.turns) return v;
-    if (v < this.m) return this.head[v];
-    return (v - this.m) % this.n;
+    const seg = this.segment(v);
+    return seg >= 0 ? this.head[seg] : (v - this.m) % this.n;
   }
 
   // ---------------------------------------------------------------- helpers
@@ -447,13 +512,13 @@ export class Engine {
       const e = Engine.edgeBetween(g, path[i - 1], path[i]);
       seconds += g.weight[e];
       metres += g.edgeLength[e];
-      if (this.turns && path[i - 1] < this.m && path[i] < this.m) {
+      if (this.turns && this.segment(path[i - 1]) >= 0 && this.segment(path[i]) >= 0) {
         const k = g.turnKind[e];
         if (k === TURN.LEFT) manoeuvres.left++;
         else if (k === TURN.RIGHT) manoeuvres.right++;
         else if (k === TURN.SHARP_LEFT || k === TURN.SHARP_RIGHT) manoeuvres.sharp++;
         else if (k === TURN.U_TURN) manoeuvres.uturn++;
-        if (this.signals[this.head[path[i - 1]]]) manoeuvres.lights++;
+        if (this.signals[this.head[this.segment(path[i - 1])]]) manoeuvres.lights++;
       }
     }
     const junctions = [];

@@ -28,11 +28,18 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from .ch import ContractionHierarchy
-from .graph import Graph, RoadNetwork, csr_sorted
+from .graph import Graph, RoadNetwork, csr_sorted, encode_paths
 from .router import Router, Scenario
 from .speeds import ROAD_CLASSES
 from .traffic import DEFAULT_PROFILE
-from .turns import UK_PENALTIES, Turn, TurnGraph, TurnPenalties, penalty_seconds
+from .turns import (
+    UK_PENALTIES,
+    Turn,
+    TurnGraph,
+    TurnPenalties,
+    penalty_seconds,
+    segment_chains,
+)
 
 if TYPE_CHECKING:
     from .cities import City
@@ -86,7 +93,7 @@ def graph_arrays(network: RoadNetwork) -> dict[str, np.ndarray]:
     # Every manoeuvre is exported, banned or not, so the browser can number the
     # turn graph exactly as Python would without bans; the banned ones are
     # flagged and never taken.
-    turns = TurnGraph(replace(network, banned_turns=None))
+    turns = TurnGraph(replace(network, banned_turns=None, restricted_paths=None))
     order = np.arange(network.num_edges)
     return {
         # float64: A*'s heuristic must not overshoot by coordinate rounding.
@@ -102,6 +109,10 @@ def graph_arrays(network: RoadNetwork) -> dict[str, np.ndarray]:
         "turn_kind": turns.turn_kind[: turns.num_manoeuvres].astype(np.uint8),
         "signals": np.asarray(network.traffic_signals, dtype=np.uint8),
         "turn_banned": banned_manoeuvres(network, turns),
+        # Restrictions through a stretch of road, as chains of segment ids
+        # ([only, count, seg, ...] repeated); the browser makes the same
+        # segment copies from them as TurnGraph does.
+        "via_chains": encode_paths(segment_chains(network)),
     }
 
 

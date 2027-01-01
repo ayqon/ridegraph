@@ -46,15 +46,24 @@ def with_random_bans(network: RoadNetwork, count: int, seed: int) -> RoadNetwork
 
 @pytest.mark.skipif(NODE is None, reason="node is not installed")
 def test_javascript_engine_matches_python(tmp_path) -> None:
+    from ridegraph.graph import encode_paths
+
+    from .test_via_ways import random_paths
+
     network = with_random_bans(grid_network(18, 18, seed=9, oneway_share=0.3), 60, seed=2)
+    paths = random_paths(network, 40, seed=3)  # restrictions through a stretch of road
+    network = replace(network, restricted_paths=encode_paths(paths))
     export(network, tmp_path, log=lambda m: None)
     rng = random.Random(5)
     cases = []
     for preset in PRESETS:
         for turns in (False, True):
             router = Router(network, Scenario(hour=preset.hour, turns=turns))
-            for _ in range(15):
-                s, t = rng.randrange(network.num_nodes), rng.randrange(network.num_nodes)
+            trips = [(rng.randrange(network.num_nodes), rng.randrange(network.num_nodes))
+                     for _ in range(15)]  # fmt: skip
+            if turns:
+                trips += [(p[0], p[-1]) for _, p in paths[:10]]
+            for s, t in trips:
                 trip = router.trip(s, t, "dijkstra")
                 case = {
                     "preset": preset.id,

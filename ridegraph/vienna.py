@@ -109,14 +109,80 @@ def austrian_holidays(years: range) -> set[int]:
     return out
 
 
+def _day(year: int, month: int, day: int) -> int:
+    return int(np.datetime64(f"{year:04d}-{month:02d}-{day:02d}", "D").astype(np.int64))
+
+
+def vienna_school_holidays(years: range) -> set[int]:
+    """School holidays in Vienna, from the rules in the school law.
+
+    Christmas (24 December to 6 January), the semester week (from the first
+    Monday in February), Easter (the Saturday before Palm Sunday to Easter
+    Monday), Whitsun (Saturday to Whit Monday), summer (from the Saturday
+    between 28 June and 4 July until the first Monday in September) and,
+    from 2020, autumn (27 October to 2 November). Moved days and one-off
+    changes are not included.
+    """
+    out: set[int] = set()
+
+    def span(first: int, last: int) -> None:
+        out.update(range(first, last + 1))
+
+    for year in years:
+        span(_day(year, 1, 1), _day(year, 1, 6))
+        feb1 = _day(year, 2, 1)
+        monday = feb1 + (-(feb1 + 3)) % 7
+        span(monday, monday + 6)
+        sunday = int(easter(year).astype(np.int64))
+        span(sunday - 8, sunday + 1)
+        span(sunday + 48, sunday + 50)
+        jun28 = _day(year, 6, 28)
+        start = jun28 + (5 - (jun28 + 3)) % 7  # the Saturday from 28 June on
+        sep1 = _day(year, 9, 1)
+        school = sep1 + (-(sep1 + 3)) % 7  # first Monday in September
+        span(start, school - 1)
+        if year >= 2020:
+            span(_day(year, 10, 27), _day(year, 11, 2))
+        span(_day(year, 12, 24), _day(year, 12, 31))
+    return out
+
+
+def bridge_days(holidays: set[int]) -> set[int]:
+    """Days many people take off: between a holiday and the weekend, and 24 and 31 December.
+
+    The Friday after a Thursday holiday and the Monday before a Tuesday one.
+    """
+    out = set()
+    for day in holidays:
+        weekday = (day + 3) % 7  # Monday is 0
+        if weekday == 3:
+            out.add(day + 1)
+        elif weekday == 1:
+            out.add(day - 1)
+    years = {
+        int(np.datetime64(d, "D").astype("datetime64[Y]").astype(int)) + 1970 for d in holidays
+    }
+    for year in years:
+        out.update({_day(year, 12, 24), _day(year, 12, 31)})
+    return {d for d in out if (d + 3) % 7 < 5} - holidays
+
+
 # -- weather ------------------------------------------------------------------------
 
 WEATHER = ("temperature_2m_mean", "precipitation_sum", "wind_speed_10m_max", "sunshine_duration")
-CONDITIONS = ("temperature_c", "rain_mm", "wind_kmh", "sunshine_h", "public_holiday")
+CONDITIONS = (
+    "temperature_c",
+    "rain_mm",
+    "wind_kmh",
+    "sunshine_h",
+    "public_holiday",
+    "school_holiday",
+    "bridge_day",
+)
 
 
 def conditions(days: np.ndarray, weather_path: str | Path | None) -> np.ndarray:
-    """Weather and holidays for each day, one row per day (columns: ``CONDITIONS``).
+    """Weather, holidays and school holidays for each day, one row per day (``CONDITIONS``).
 
     The weather comes from an Open-Meteo daily archive response for central
     Vienna: mean temperature, total rain, strongest wind and hours of sun.
@@ -134,8 +200,11 @@ def conditions(days: np.ndarray, weather_path: str | Path | None) -> np.ndarray:
                     out[at[stamp], k] = value
         out[:, 3] /= 3600  # Open-Meteo gives sunshine in seconds
     years = np.asarray(days).astype("datetime64[D]").astype("datetime64[Y]").astype(int) + 1970
-    holidays = austrian_holidays(range(int(years.min()), int(years.max()) + 1))
+    span = range(int(years.min()), int(years.max()) + 1)
+    holidays = austrian_holidays(span)
     out[:, 4] = np.isin(days, list(holidays)).astype(float)
+    out[:, 5] = np.isin(days, list(vienna_school_holidays(span))).astype(float)
+    out[:, 6] = np.isin(days, list(bridge_days(holidays))).astype(float)
     return out
 
 

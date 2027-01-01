@@ -140,6 +140,7 @@ type checking and the full suite on Python 3.10, 3.12 and 3.13.
 - [New York study](docs/nyc-study.md): arrival times on real taxi trips
 - [London cycle hire](docs/london-cycles.md): real London demand and ride times
 - [Vienna bike counters](docs/vienna-cycles.md): day-ahead demand in Austria from the city's counters
+- [Use it in your project](docs/use-it.md): routes, arrival times and forecasts from your own code
 - [HTTP API](docs/http-api.md)
 
 ## Citing

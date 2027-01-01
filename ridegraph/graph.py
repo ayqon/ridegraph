@@ -87,7 +87,7 @@ class RoadNetwork:
         if self.restricted_paths is None:
             object.__setattr__(self, "restricted_paths", np.zeros(0, dtype=np.int32))
         for _, nodes in decode_paths(self.restricted_paths):
-            if len(nodes) < 3 or min(nodes) < 0 or max(nodes) >= n:
+            if len(nodes) < 4 or min(nodes) < 0 or max(nodes) >= n:
                 raise ValueError("restricted path is too short or leaves the network")
         if not (len(self.lat) == len(self.lon) == n):
             raise ValueError("node arrays must have equal length")

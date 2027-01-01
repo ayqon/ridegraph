@@ -33,7 +33,7 @@ scored on the same station-days.
 | Yesterday repeated | 39.0% | 74.9% | 581 | 43.8% | 49.8% |
 | Usual for this station, weekday and month | 43.8% | 67.7% | 647 | 52.5% | 50.5% |
 | Gradient-boosted trees | 33.1% | 61.8% | 450 | 33.7% | 36.6% |
-| Gradient-boosted trees + weather and holidays | **17.1%** | **34.4%** | **266** | **20.2%** | **23.7%** |
+| Gradient-boosted trees + weather and holidays | **16.7%** | **33.6%** | **260** | **20.1%** | **22.2%** |
 
 "City-wide" adds up all stations for the day; "wet days" are the 43 days of
 2025 with at least 5 mm of rain.
@@ -51,8 +51,9 @@ also follows the growth at stations on new cycle lanes.
 
 **Weather and holidays halve what is left.** Adding the day's mean
 temperature, rain, strongest wind, hours of sun (Open-Meteo) and Austria's
-public holidays cuts the error per station from 33.1% to 17.1% and the
-city-wide error from 33.7% to 20.2%. That is a much larger gain than in
+public holidays cuts the error per station from 33.1% to 16.7% and the
+city-wide error from 33.7% to 20.1%. The model also sees yesterday's
+weather, so it knows when yesterday's count was low only because it rained. That is a much larger gain than in
 London, where the forecast was an hour ahead for each 500 m square. A whole day at a
 counter on a main route averages away most of the chance that remains at
 that scale, so what is left is mostly weather. Wet days stay the hardest:

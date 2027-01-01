@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ridegraph · Forecasts on real data</title>
+    <meta
+      name="description"
+      content="How well Ridegraph forecasts real cycling demand: every day of 2025 at Vienna's bike counters, and two weeks of London's Santander Cycles hires, hour by hour."
+    />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23111'/%3E%3Cpath d='M7 25 L14 12 L19 18 L25 7' stroke='%23fff' stroke-width='4' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;800&family=Barlow:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap"
+    />
+    <link rel="stylesheet" href="css/forecasts.css" />
+  </head>
+  <body>
+    <main class="page">
+      <header>
+        <a class="wordmark" href="./">ridegraph</a>
+        <h1>Forecasts on real data</h1>
+        <p class="lede">
+          Each chart shows what was really counted and what the forecast said
+          beforehand, for a period the model never saw while it learned.
+        </p>
+      </header>
+
+      <section class="study" id="vienna">
+        <h2>Vienna: bikes past the city's counters, a day ahead</h2>
+        <p>
+          Every day of 2025, all of Vienna's permanent bike counters added up.
+          The forecast for each day was made the evening before, with only the
+          weather forecast for the next day, Austria's public holidays and the
+          counts so far. A chart line is the city total; the model forecasts
+          each counter separately.
+        </p>
+        <figure class="chart" data-src="studies/vienna-2025.json" data-x="dates" data-unit="bikes a day"
+          data-lines='[["Counted","counted"],["Same model, given the day-before weather forecast","model","Forecast the evening before"],["Usual for this station, weekday and month","usual","Usual for the weekday and month"]]'>
+          <div class="legend"></div>
+          <div class="plot" role="img" aria-label="Vienna daily bike counts in 2025, counted and forecast"></div>
+          <figcaption class="readout">Move over the chart to read a day.</figcaption>
+        </figure>
+        <p class="note">
+          Stadt Wien, Radverkehrszählungen Wien (CC BY 4.0). Weather forecasts archived by
+          <a href="https://open-meteo.com/">Open-Meteo.com</a> (CC BY 4.0).
+          <a href="docs/vienna-cycles/">How it works and the full results</a>.
+        </p>
+      </section>
+
+      <section class="study" id="london">
+        <h2>London: Santander Cycles hires, an hour ahead</h2>
+        <p>
+          The last two weeks of May 2026, hour by hour, all of central London
+          added up. Each hour's forecast uses the hires up to the hour before,
+          the weather and bank holidays. The model forecasts each 500 m square
+          separately. Monday 25 May was a bank holiday: the usual pattern
+          expects rush-hour peaks that never came, and the model, which knows
+          the holiday, does not.
+        </p>
+        <figure class="chart" data-src="studies/london-2026.json" data-x="hours" data-unit="hires an hour"
+          data-lines='[["Counted","counted"],["Gradient-boosted trees + weather and holidays","model","Forecast an hour ahead"],["Usual for this square and hour of the week","usual","Usual for the hour of the week"]]'>
+          <div class="legend"></div>
+          <div class="plot" role="img" aria-label="London hourly bike hires, counted and forecast"></div>
+          <figcaption class="readout">Move over the chart to read an hour.</figcaption>
+        </figure>
+        <p class="note">
+          Powered by <a href="https://tfl.gov.uk/info-for/open-data-users/">TfL Open Data</a>.
+          Weather by <a href="https://open-meteo.com/">Open-Meteo.com</a> (CC BY 4.0).
+          <a href="docs/london-cycles/">How it works and the full results</a>.
+        </p>
+      </section>
+
+      <footer>
+        <a href="./">Routing map</a> · <a href="docs/">Documentation</a> ·
+        <a href="https://github.com/ayqon/ridegraph">Code</a>
+      </footer>
+    </main>
+    <script type="module" src="js/forecasts.js"></script>
+  </body>
+</html>

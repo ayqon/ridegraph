@@ -181,11 +181,14 @@ def forecast_rows(
     days: np.ndarray,
     usual: np.ndarray,
     extra: np.ndarray | None = None,
+    today: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Features and targets for every station on the given day indices.
 
     Returns (X, y, day index per row), keeping only rows with a count to
-    predict. Days must be at least 28 into the record.
+    predict. Days must be at least 28 into the record. ``today``, if given,
+    replaces ``extra`` for the day being forecast (the weather forecast made
+    the day before), while yesterday's weather still comes from ``extra``.
     """
     n = len(counts.names)
     c = counts.counts
@@ -208,7 +211,8 @@ def forecast_rows(
     ).astype(float)
     if extra is not None:
         # Yesterday's weather too: it explains a low or high "yesterday" count.
-        X = np.column_stack([X, extra[cols], extra[cols - 1, :4]])
+        now = extra if today is None else today
+        X = np.column_stack([X, now[cols], extra[cols - 1, :4]])
     y = c[stations, cols]
     keep = ~np.isnan(y)
     return X[keep], y[keep], cols[keep]
@@ -238,6 +242,7 @@ def forecast_study(
     test_year: int,
     seed: int = 0,
     extra: np.ndarray | None = None,
+    forecast: np.ndarray | None = None,
 ) -> dict[str, object]:
     """Forecast each station's count a day ahead; train on earlier years, test on one.
 
@@ -245,7 +250,10 @@ def forecast_study(
     that station, weekday and month, the same weekday a week earlier, and
     yesterday repeated. All are scored on the same station-days: those where
     every one of them has a value. With ``extra`` (see ``conditions``), a
-    second model also sees the weather and public holidays.
+    second model also sees the weather and public holidays. With
+    ``forecast`` too (the same columns, from weather forecasts made a day
+    ahead), that model is also scored as it would run for real: trained on
+    the observed weather, but given only the forecast for the day ahead.
     """
     from sklearn.ensemble import HistGradientBoostingRegressor
 
@@ -274,6 +282,8 @@ def forecast_study(
     X_train, y_train, _ = forecast_rows(counts, train, usual)
     X_test, y_test, cols = forecast_rows(counts, test, usual)
     fair = ~np.isnan(X_test[:, 3:6]).any(axis=1)
+    if extra is not None and forecast is not None:
+        fair &= ~np.isnan(forecast[cols, :4]).any(axis=1)  # days with a forecast
     forecasts = {
         "Same weekday last week": X_test[:, 5],
         "Yesterday repeated": X_test[:, 4],
@@ -286,6 +296,11 @@ def forecast_study(
         Xw_test, _, _ = forecast_rows(counts, test, usual, extra)
         model = fitted(Xw_train, y_train)
         forecasts["Gradient-boosted trees + weather and holidays"] = model.predict(Xw_test)
+        if forecast is not None:
+            today = forecast.copy()
+            today[:, 4:] = extra[:, 4:]  # holidays are known in advance
+            Xf_test, _, _ = forecast_rows(counts, test, usual, extra, today)
+            forecasts["Same model, given the day-before weather forecast"] = model.predict(Xf_test)
         wet = extra[:, 1] >= WET_MM
     results = {
         name: _errors(y_test[fair], mu[fair], cols[fair], wet) for name, mu in forecasts.items()

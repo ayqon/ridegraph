@@ -150,3 +150,16 @@ def test_vienna_study_command(tmp_path, capsys):
     study = json.loads(out.read_text())
     assert study["test_year"] == 2023 and study["stations"] == 3
     assert "Usual for this station" in out.with_suffix(".md").read_text()
+
+
+def test_scoring_with_the_day_before_forecast():
+    city, extra = rainy_city()
+    forecast = extra.copy()
+    rng = np.random.default_rng(1)
+    forecast[:, 1] = np.maximum(0, extra[:, 1] + rng.normal(0, 3, len(extra)))  # rain is hard
+    forecast[:300] = np.nan  # no forecasts archived early on
+    study = forecast_study(city, test_year=2023, extra=extra, forecast=forecast)
+    f = study["forecasts"]
+    observed = f["Gradient-boosted trees + weather and holidays"]["city_day_pct"]
+    real = f["Same model, given the day-before weather forecast"]["city_day_pct"]
+    assert observed < real < f["Gradient-boosted trees"]["city_day_pct"]

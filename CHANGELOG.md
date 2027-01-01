@@ -32,6 +32,9 @@ uses [semantic versioning](https://semver.org/).
 - Vienna forecasts also see yesterday's weather.
 
 ### Fixed
+- Vienna study: the city-wide error per day added up the wrong rows. The
+  corrected figures are lower (11.0% with the weather, not 20.1%); the
+  errors per station were right.
 - Route pins no longer reappear in other tabs when the map is moved.
 - Deploys rebuilt cities from map data downloaded before turn restrictions
   existed, so no city had any.

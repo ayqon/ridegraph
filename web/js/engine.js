@@ -310,7 +310,7 @@ export class Engine {
    * Build the edge-expanded graph, numbered exactly like ridegraph/turns.py:
    * segments 0..m-1 (CSR edge ids), start(x) = m + x, end(x) = m + n + x.
    */
-  /** Junctions where at least one turn is banned (OpenStreetMap restrictions). */
+  /** Junctions where a turn is banned or restricted (OpenStreetMap restrictions). */
   bannedJunctions() {
     if (this._bannedJunctions) return this._bannedJunctions;
     const found = new Set();
@@ -324,6 +324,11 @@ export class Engine {
         for (let k = 0; k < degree; k++) if (banned[at + k]) found.add(via);
         at += degree;
       }
+    }
+    // Restrictions through a stretch of road: mark the junction at its far end.
+    const chains = this.via_chains;
+    for (let i = 0; chains && i < chains.length; i += 2 + chains[i + 1]) {
+      found.add(this.head[chains[i + 1 + chains[i + 1] - 1]]);
     }
     this._bannedJunctions = Int32Array.from(found);
     return this._bannedJunctions;

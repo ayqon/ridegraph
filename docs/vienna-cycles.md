@@ -29,12 +29,12 @@ scored on the same station-days.
 
 | Forecast | Mean abs. % error | 90th pct. % error | Mean abs. error (bikes) | City-wide error per day | On wet days |
 |---|---:|---:|---:|---:|---:|
-| Same weekday last week | 51.2% | 93.7% | 663 | 56.5% | 60.0% |
-| Yesterday repeated | 39.0% | 74.9% | 581 | 43.8% | 49.8% |
-| Usual for this station, weekday and month | 43.8% | 67.7% | 647 | 52.5% | 50.5% |
-| Gradient-boosted trees | 33.1% | 61.8% | 450 | 33.7% | 36.6% |
-| Gradient-boosted trees + weather and holidays | **16.7%** | **33.6%** | **260** | **20.1%** | 22.2% |
-| Same model, given the day-before weather forecast | 17.6% | 35.6% | 274 | **20.1%** | **22.0%** |
+| Same weekday last week | 51.2% | 93.7% | 663 | 40.4% | 111.3% |
+| Yesterday repeated | 39.0% | 74.9% | 581 | 30.8% | 74.8% |
+| Usual for this station, weekday and month | 43.8% | 67.7% | 647 | 32.9% | 69.0% |
+| Gradient-boosted trees | 33.1% | 61.8% | 450 | 24.7% | 77.1% |
+| Gradient-boosted trees + weather and holidays | **16.7%** | **33.6%** | **260** | **11.0%** | **21.6%** |
+| Same model, given the day-before weather forecast | 17.6% | 35.6% | 274 | 11.8% | 22.3% |
 
 "City-wide" adds up all stations for the day; "wet days" are the 43 days of
 2025 with at least 5 mm of rain.
@@ -46,19 +46,20 @@ see that coming, which is why the usual count for the station, weekday and
 month is more than 40% off on an average day, and why yesterday's count
 beats last week's: the weather tends to last a day or two.
 
-**The learned model alone gets the error down to a third,** by blending
+**The learned model alone cuts the error by about a quarter,** by blending
 the usual pattern with the last few days and the last four weeks, which
 also follows the growth at stations on new cycle lanes.
 
 **Weather and holidays halve what is left.** Adding the day's mean
 temperature, rain, strongest wind, hours of sun (Open-Meteo) and Austria's
 public holidays cuts the error per station from 33.1% to 16.7% and the
-city-wide error from 33.7% to 20.1%. The model also sees yesterday's
-weather, so it knows when yesterday's count was low only because it rained. That is a much larger gain than in
-London, where the forecast was an hour ahead for each 500 m square. A whole day at a
-counter on a main route averages away most of the chance that remains at
-that scale, so what is left is mostly weather. Wet days stay the hardest:
-how much it rains, and when, matters more than whether it rains.
+city-wide error from 24.7% to 11.0%. The model also sees yesterday's
+weather, so it knows when yesterday's count was low only because it
+rained. That is a much larger gain than in London, where the forecast was
+an hour ahead for each 500 m square. A whole day at a counter on a main
+route averages away most of the chance that remains at that scale, so what
+is left is mostly weather. Wet days show it best: without the weather, the
+model expects an ordinary day and is 77% off city-wide; with it, 22%.
 
 **It holds up with real forecasts.** The model learns from the weather that
 was observed, but when it forecasts tomorrow it can only know the weather
@@ -66,7 +67,7 @@ forecast. The last row is scored that way: for every day of 2025 it is given
 the forecast Open-Meteo archived a day earlier, from its record of past
 forecast runs, while yesterday's weather, already known by then, stays as
 observed. The error per station rises only from 16.7% to 17.6%, and the
-city-wide error does not change. The holidays are exact: they are computed
+city-wide error from 11.0% to 11.8%. The holidays are exact: they are computed
 from the calendar, including the Easter-based ones.
 
 ## What this is useful for

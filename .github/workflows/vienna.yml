@@ -35,6 +35,7 @@ jobs:
           python -m ridegraph vienna-study \
             --counts data/vienna/counts.csv \
             --weather data/vienna/weather.json \
+            --forecast-weather data/vienna/weather-forecast.json \
             ${TEST_YEAR:+--test-year "$TEST_YEAR"} \
             --out results/vienna-study.json
           cat results/vienna-study.md >> "$GITHUB_STEP_SUMMARY"

@@ -53,7 +53,8 @@ Two limits remain. A plain junction-to-junction graph cannot express a turn
 ban at all, so the fastest search methods, which run on that graph, ignore
 them; switch on turn costs for legal routes. And restrictions that run
 through a stretch of road rather than a single junction ("via ways") are
-rare and not read yet; they need the same idea applied to short chains of
+not read yet: about one in nine of all restrictions in London and Nicosia,
+one in six in New York. They need the same idea applied to short chains of
 segments.
 
 ### Bus lanes and bus gates

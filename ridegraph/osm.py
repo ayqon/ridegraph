@@ -194,7 +194,8 @@ def banned_turns(
     """Banned (from, via, to) node-index triples from OSM restriction relations.
 
     Only restrictions whose ``via`` is a single junction are read; those that
-    run through a stretch of road ("via ways") are rare and skipped. The
+    run through a stretch of road ("via ways") are skipped for now:
+    about one in nine in London and Nicosia, one in six in New York. The
     ``from`` and ``to`` ways are reduced to the node next to the junction on
     each, which is how the turn-aware graph identifies a manoeuvre.
     """

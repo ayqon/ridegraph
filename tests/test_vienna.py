@@ -177,3 +177,20 @@ def test_forecast_next_day():
     assert 0.3 < guess["a"] / np.nanmean(city.counts[0, -28:]) < 3
     with pytest.raises(ValueError):
         forecast_next_day(city, extra)  # no row for the day ahead
+
+
+def test_city_totals_by_day_for_charts():
+    city, extra = rainy_city()
+    study = forecast_study(city, test_year=2023, extra=extra)
+    by_day = study["city_by_day"]
+    assert by_day["dates"][0] == "2023-01-01" and len(by_day["dates"]) == 365
+    assert len(by_day["Counted"]) == len(by_day["Yesterday repeated"]) == 365
+    assert by_day["Counted"][0] == np.nansum(city.counts[:, 730])  # 1 January 2023
+
+
+def test_daily_totals_group_rows_by_day():
+    from ridegraph.vienna import daily_totals
+
+    # Rows come station by station, not day by day.
+    days, totals = daily_totals(np.array([1.0, 2.0, 10.0, 20.0]), np.array([5, 6, 5, 6]))
+    assert days.tolist() == [5, 6] and totals.tolist() == [11.0, 22.0]

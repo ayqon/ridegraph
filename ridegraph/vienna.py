@@ -221,6 +221,12 @@ def forecast_rows(
     return X[keep], y[keep], cols[keep]
 
 
+def daily_totals(values: np.ndarray, cols: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Sum of ``values`` per day index: (the days, in order, and their totals)."""
+    days, which = np.unique(cols, return_inverse=True)
+    return days, np.bincount(which, weights=values, minlength=len(days))
+
+
 def _errors(y: np.ndarray, mu: np.ndarray, cols: np.ndarray, wet: np.ndarray | None) -> dict:
     pct = np.abs(mu - y) / y * 100
     out = {
@@ -228,9 +234,8 @@ def _errors(y: np.ndarray, mu: np.ndarray, cols: np.ndarray, wet: np.ndarray | N
         "p90_pct": float(np.percentile(pct, 90)),
         "mae_bikes": float(np.mean(np.abs(mu - y))),
     }
-    order, starts = np.unique(cols, return_index=True)
-    city = np.add.reduceat(y[np.argsort(cols, kind="stable")], starts)
-    guess = np.add.reduceat(mu[np.argsort(cols, kind="stable")], starts)
+    order, city = daily_totals(y, cols)
+    _, guess = daily_totals(mu, cols)
     city_pct = np.abs(guess - city) / city * 100
     out["city_day_pct"] = float(np.mean(city_pct))
     if wet is not None:
@@ -312,6 +317,12 @@ def forecast_study(
     results = {
         name: _errors(y_test[fair], mu[fair], cols[fair], wet) for name, mu in forecasts.items()
     }
+    # City-wide totals per test day, for charts: what was counted and each forecast.
+    order, counted = daily_totals(y_test[fair], cols[fair])
+    by_day = {"dates": [str(d) for d in counts.days[order].astype("datetime64[D]")]}
+    by_day["Counted"] = counted.round().tolist()
+    for name, mu in forecasts.items():
+        by_day[name] = daily_totals(mu[fair], cols[fair])[1].round().tolist()
     return {
         "stations": len(counts.names),
         "train_days": len(train),
@@ -320,6 +331,7 @@ def forecast_study(
         "days_tested": len(np.unique(cols[fair])),
         "wet_days_tested": int(wet[np.unique(cols[fair])].sum()) if wet is not None else 0,
         "forecasts": results,
+        "city_by_day": by_day,
     }
 
 

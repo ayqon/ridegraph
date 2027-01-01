@@ -6,21 +6,16 @@ uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
-### Added
-- London ride times: a model that also knows the history of the station
-  pair, built without leaks, beats both history and the plain model.
-- Vienna forecasts also see yesterday's weather.
-- `build` reports how many turn restrictions it read and why it skipped the
-  others.
-- Restrictions through a stretch of road ("via ways"), such as U-turn bans
-  across a dual carriageway, are obeyed with turn costs on, in Python and in
-  the browser ([#1](https://github.com/ayqon/ridegraph/issues/1)).
-
 ## [1.1.0] - 2027-01-01
 
 ### Added
 - Turn restrictions from OpenStreetMap ("no right turn", "only straight on"),
   obeyed by turn-aware routing in Python and in the browser.
+- Restrictions through a stretch of road ("via ways"), such as U-turn bans
+  across a dual carriageway, are obeyed with turn costs on, in Python and in
+  the browser ([#1](https://github.com/ayqon/ridegraph/issues/1)).
+- `build` reports how many turn restrictions it read and why it skipped the
+  others.
 - Delivery stops and the travel-time origin can be dragged on the map; a
   click moves the nearer route pin once both are placed.
 - Junctions with a banned turn are marked on the map when turn costs are on.
@@ -28,10 +23,13 @@ uses [semantic versioning](https://semver.org/).
   a model that combines that history with the route.
 - London cycle hire study on TfL's Santander Cycles records: hires per area
   an hour ahead, and ride times between docking stations.
+- London ride times: a model that also knows the history of the station
+  pair, built without leaks, beats both history and the plain model.
 - Weather (Open-Meteo) and bank holidays as inputs to the London demand
   forecast.
 - Vienna bike counter study on Stadt Wien's open data: each station's count
   a day ahead, with the weather and Austria's public holidays.
+- Vienna forecasts also see yesterday's weather.
 
 ### Fixed
 - Route pins no longer reappear in other tabs when the map is moved.

@@ -207,7 +207,8 @@ def forecast_rows(
         ]
     ).astype(float)
     if extra is not None:
-        X = np.column_stack([X, extra[cols]])
+        # Yesterday's weather too: it explains a low or high "yesterday" count.
+        X = np.column_stack([X, extra[cols], extra[cols - 1, :4]])
     y = c[stations, cols]
     keep = ~np.isnan(y)
     return X[keep], y[keep], cols[keep]

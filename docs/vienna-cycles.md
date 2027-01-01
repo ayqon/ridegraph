@@ -33,7 +33,8 @@ scored on the same station-days.
 | Yesterday repeated | 39.0% | 74.9% | 581 | 43.8% | 49.8% |
 | Usual for this station, weekday and month | 43.8% | 67.7% | 647 | 52.5% | 50.5% |
 | Gradient-boosted trees | 33.1% | 61.8% | 450 | 33.7% | 36.6% |
-| Gradient-boosted trees + weather and holidays | **16.7%** | **33.6%** | **260** | **20.1%** | **22.2%** |
+| Gradient-boosted trees + weather and holidays | **16.7%** | **33.6%** | **260** | **20.1%** | 22.2% |
+| Same model, given the day-before weather forecast | 17.6% | 35.6% | 274 | **20.1%** | **22.0%** |
 
 "City-wide" adds up all stations for the day; "wet days" are the 43 days of
 2025 with at least 5 mm of rain.
@@ -59,10 +60,14 @@ counter on a main route averages away most of the chance that remains at
 that scale, so what is left is mostly weather. Wet days stay the hardest:
 how much it rains, and when, matters more than whether it rains.
 
-The weather used is what was observed that day. A live system would use the
-forecast made the evening before, which is close but slightly worse, so
-this flatters the weather model somewhat. The holidays are exact: they are
-computed from the calendar, including the Easter-based ones.
+**It holds up with real forecasts.** The model learns from the weather that
+was observed, but when it forecasts tomorrow it can only know the weather
+forecast. The last row is scored that way: for every day of 2025 it is given
+the forecast Open-Meteo archived a day earlier, from its record of past
+forecast runs, while yesterday's weather, already known by then, stays as
+observed. The error per station rises only from 16.7% to 17.6%, and the
+city-wide error does not change. The holidays are exact: they are computed
+from the calendar, including the Easter-based ones.
 
 ## What this is useful for
 
@@ -83,6 +88,7 @@ python scripts/fetch_vienna_counts.py --out data/vienna
 python -m ridegraph vienna-study \
   --counts data/vienna/counts.csv \
   --weather data/vienna/weather.json \
+  --forecast-weather data/vienna/weather-forecast.json \
   --out results/vienna-study.json
 ```
 

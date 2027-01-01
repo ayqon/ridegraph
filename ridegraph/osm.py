@@ -156,6 +156,34 @@ def restriction_kind(tags: Mapping[str, str]) -> str | None:
     return kind
 
 
+def restriction_summary(relations: Iterable[Mapping[str, Any]]) -> dict[str, int]:
+    """How many restriction relations can be read, and why the others cannot.
+
+    Keys: ``at a junction`` (read), ``through a stretch of road`` (via ways,
+    not read yet), ``not for cars`` and ``incomplete`` (missing or extra
+    members).
+    """
+    out = {"at a junction": 0, "through a stretch of road": 0, "not for cars": 0, "incomplete": 0}
+    for rel in relations:
+        if rel.get("tags", {}).get("type") != "restriction":
+            continue
+        if restriction_kind(rel.get("tags", {})) is None:
+            out["not for cars"] += 1
+            continue
+        members = rel.get("members", [])
+        roles = [m.get("role") for m in members]
+        vias = [m for m in members if m.get("role") == "via"]
+        if roles.count("from") != 1 or roles.count("to") != 1 or not vias:
+            out["incomplete"] += 1
+        elif len(vias) == 1 and vias[0].get("type") == "node":
+            out["at a junction"] += 1
+        elif all(m.get("type") == "way" for m in vias):
+            out["through a stretch of road"] += 1
+        else:
+            out["incomplete"] += 1
+    return out
+
+
 def banned_turns(
     relations: Iterable[Mapping[str, Any]],
     way_nodes: Mapping[int, list[int]],

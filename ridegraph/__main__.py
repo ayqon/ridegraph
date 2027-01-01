@@ -102,7 +102,7 @@ def cmd_fetch(args: argparse.Namespace) -> int:
 
 
 def cmd_build(args: argparse.Namespace) -> int:
-    from .osm import network_from_overpass
+    from .osm import network_from_overpass, restriction_summary
 
     _city(args)
     with gzip.open(_require(args.raw, f"fetch --city {args.city}"), "rb") as fh:
@@ -116,6 +116,8 @@ def cmd_build(args: argparse.Namespace) -> int:
         f"Built {network.num_nodes:,} nodes / {network.num_edges:,} edges, "
         f"{banned:,} banned turns -> {args.out}"
     )
+    summary = restriction_summary(e for e in payload["elements"] if e["type"] == "relation")
+    print("Turn restrictions: " + ", ".join(f"{n:,} {kind}" for kind, n in summary.items()))
     return 0
 
 

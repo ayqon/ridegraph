@@ -171,3 +171,37 @@ def test_eta_features_work_on_a_network_with_bans():
     hierarchies = {8.0: ContractionHierarchy.build(Router(ctx.network, Scenario(hour=8.0)).graph)}
     data = simulate_trips(ctx, World(ctx, seed=0), hierarchies, 200, seed=2)
     assert len(data.y) == 200
+
+
+def test_restriction_summary_says_what_was_skipped():
+    from ridegraph.osm import restriction_summary
+
+    def rel(restriction, vias, **tags):
+        members = [
+            {"type": "way", "ref": 1, "role": "from"},
+            {"type": "way", "ref": 2, "role": "to"},
+        ]
+        members += [{"type": kind, "ref": 9, "role": "via"} for kind in vias]
+        return {
+            "type": "relation",
+            "tags": {"type": "restriction", "restriction": restriction, **tags},
+            "members": members,
+        }
+
+    summary = restriction_summary(
+        [
+            rel("no_left_turn", ["node"]),
+            rel("only_straight_on", ["node"]),
+            rel("no_u_turn", ["way"]),
+            rel("no_u_turn", ["way", "way"]),
+            rel("no_right_turn", ["node"], **{"except": "motorcar"}),
+            rel("no_left_turn", []),
+            {"type": "relation", "tags": {"type": "route"}, "members": []},
+        ]
+    )
+    assert summary == {
+        "at a junction": 2,
+        "through a stretch of road": 2,
+        "not for cars": 1,
+        "incomplete": 1,
+    }

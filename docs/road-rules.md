@@ -49,13 +49,24 @@ move from one segment to the next is an edge, so a banned turn is simply an
 edge that is never created. The browser keeps the same edges, so its
 numbering matches Python's, but gives forbidden ones an infinite cost.
 
-Two limits remain. A plain junction-to-junction graph cannot express a turn
+Restrictions that run through a stretch of road rather than a single
+junction ("via ways") are about one in nine of all restrictions in London
+and Nicosia and one in six in New York. A typical one bans a U-turn across
+a dual carriageway: arriving on one side, crossing the short link in the
+middle and heading back the way you came. No single turn in it is wrong;
+only the whole sequence is. Ridegraph gives the turn-aware graph a copy of
+each segment in the stretch. A driver who enters the stretch from the
+restricted road moves onto the copies, which lack the banned way out at the
+end (or, for an "only" sign, every other way out along it); anyone who joins
+the stretch from elsewhere drives the original segments and is not
+affected. Restrictions that start the same way share their copies. The
+browser builds the same copies from the exported chains of segments, and a
+test checks both against a separate search that remembers the last few
+junctions driven instead.
+
+One limit remains. A plain junction-to-junction graph cannot express a turn
 ban at all, so the fastest search methods, which run on that graph, ignore
-them; switch on turn costs for legal routes. And restrictions that run
-through a stretch of road rather than a single junction ("via ways") are
-not read yet: about one in nine of all restrictions in London and Nicosia,
-one in six in New York. They need the same idea applied to short chains of
-segments.
+them; switch on turn costs for legal routes.
 
 ### Bus lanes and bus gates
 

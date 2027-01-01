@@ -6,6 +6,13 @@ uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- London ride times: a model that also knows the history of the station
+  pair, built without leaks, beats both history and the plain model.
+- Vienna forecasts also see yesterday's weather.
+- `build` reports how many turn restrictions it read and why it skipped the
+  others.
+
 ## [1.1.0] - 2027-01-01
 
 ### Added
